@@ -7,6 +7,13 @@ repository; these entries track development toward the first published release.
 
 ### Added
 
+- `send-bridgezx` named machines (`--device`, `--devices`, `--forget`) stored
+  in the official BridgeZX configuration and identified by the MAC of their
+  Wi-Fi module, so an IP changed by DHCP is corrected instead of reused for
+  another machine. Without a selection it fails and lists them rather than
+  sending to the last IP used by any client; a different answering machine
+  stops with exit code `5` before any data is sent, and a silent IP reports
+  where the machine's MAC now appears without probing it.
 - Existing Spectrum hardware, model, rendering and toolchain references add
   128K bank aliases, paging-latch/read hazards, interrupt transaction details
   and banked loader/CRT contracts. Research guidance adds a pinned, limited

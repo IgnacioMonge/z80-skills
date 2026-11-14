@@ -178,7 +178,7 @@ host.
 |---|---|---|
 | [workflow](skills/workflow/SKILL.md) | Any engineering task, Z80 or not, where effort and delegation should match the risk. | Direct Light or Medium execution, or flat Heavy coordination with bounded workers. |
 | [route-z80](skills/route-z80/SKILL.md) | Any natural-language Z80 request, even when the specialist seems obvious; skip it only when you name the specialist directly. | One specialist, or plain `workflow` for ordinary work. |
-| [send-bridgezx](skills/send-bridgezx/SKILL.md) | Named files or directories should go to a ZX or Next over BridgeZX. | A guarded transfer using the explicit or last-known IP, optional destination, and requested order. |
+| [send-bridgezx](skills/send-bridgezx/SKILL.md) | Named files or directories should go to a ZX or Next over BridgeZX. | A guarded transfer to a named machine verified by MAC, or to the explicit or last-known IP, with optional destination and requested order. |
 | [develop-z80](skills/develop-z80/SKILL.md) | An explicit product initiative or an existing SDD dossier, not routine fixes. | Concept brief, specification, plan, backlog, implementation, and evidence per acceptance criterion. |
 | [document-z80](skills/document-z80/SKILL.md) | A project's public documentation needs creating, restructuring, review, or EN/ES sync. | An evidence-grounded README and documentation hierarchy with verified commands and hardware claims. |
 | [port-spectranext](skills/port-spectranext/SKILL.md) | An existing ZX program is being ported to the Spectranext cartridge (not the Spectrum Next). | Canonical intake, bounded implementation, artifact-bound gates, physical evidence, and handoff. |

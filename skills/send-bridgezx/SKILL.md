@@ -60,27 +60,53 @@ these bounded checks find no client.
 Invoke the executor once, using absolute source paths and only requested options:
 
 ```text
-<python> <skill>/scripts/bridgezx_transfer.py [--client-root <root>] [--ip <ip>]
-  [--port <port>] [--target classic|next] [--destination <remote-path>]
-  [--ordered] <source> [<source> ...]
+<python> <skill>/scripts/bridgezx_transfer.py [--client-root <root>]
+  [--device <name>] [--ip <ip>] [--port <port>] [--target classic|next]
+  [--destination <remote-path>] [--ordered] <source> [<source> ...]
 ```
 
-IP selection is owned by BridgeZX configuration: `--ip` wins; otherwise the
-executor uses `last_ip`, then the first history entry. It probes only that IP.
-Do not fall through to another remembered machine, because a reachable older
-host may be the wrong Spectrum. If history is empty, ask for the IP. If the
-probe is not ready, tell the user to start the matching `.brzx` or `.brzxn`
-server and report the exact probe failure.
+Machine selection is owned by BridgeZX configuration. The executor keeps named
+devices under its `devices` key; each is identified by the MAC of its Wi-Fi
+module, and its IP is only the last address where that MAC was verified. That
+registry is the only place remembered IPs live: do not record IPs in memory
+files, notes, or project instructions, and do not take them from there.
+
+1. When the user names or describes the machine, list the registry with
+   `--devices` (no sources) and pass the matching name through `--device`. If
+   no entry matches unambiguously, ask which machine or for its IP.
+2. Pass `--ip` only for an IP the user wrote in this request for this machine.
+   An IP from memory, `CLAUDE.md`/`AGENTS.md`, another session, or stated
+   earlier for a different machine is not explicit.
+3. `--device <name> --ip <ip>` registers a new machine or rebinds a known one;
+   it is saved only after a ready probe. Choose a short lowercase name once and
+   reuse it. `--forget <name>` removes an entry; never edit the registry by hand.
+4. `--ip` alone is matched to its registered machine by MAC, which corrects that
+   machine's IP. When the user named the machine, also pass `--device` so a
+   wrong IP is refused instead of sent.
+5. With neither option, a single registered device is used while it agrees with
+   `last_ip`; otherwise the executor fails and lists the devices. With an empty
+   registry it uses `last_ip`, then the first history entry. If no IP exists,
+   ask for it.
+
+The executor probes only the selected IP. Do not fall through to another
+remembered machine, because a reachable older host may be the wrong Spectrum.
+If the probe is not ready, report the exact failure with the device and IP used,
+tell the user to start the matching `.brzx` or `.brzxn` server, and ask them to
+compare that IP with the one shown on the Spectrum. When the executor suggests
+another IP carrying the same MAC, retry once with the exact command it prints.
 
 The executor validates all named sources before probing, verifies an explicitly
-requested target, and locks the detected target during the send. Never replace
-it with raw sockets, copied protocol logic, GUI automation, or a separately
-maintained IP file.
+requested target and the identity of the answering machine, and locks the
+detected target during the send. Never replace it with raw sockets, copied
+protocol logic, GUI automation, or a separately maintained IP file.
 
 ## Result Contract
 
-- Exit `0`: report IP, detected target, destination (or server directory), and
-  the successful BridgeZX summary.
+- Exit `0`: report device, IP, detected target, destination (or server
+  directory), and the successful BridgeZX summary.
+- Exit `5`: another machine answered; nothing was sent and the registry is
+  unchanged. Report the exact message and ask for the current IP of the
+  requested machine. Do not try other IPs or `--forget` unless the user asks.
 - Ordinary failure: report the failing source/operation and BridgeZX message.
 - `uncertain` or interruption after transmission may have started: do not retry.
   State that the remote result must be checked before another send.
