@@ -27,6 +27,12 @@ def main() -> int:
         (root / "top.asm").write_text("PUBLIC _plain\n_plain:\n    di\n.local:\n    ret\ncond:\n    push hl\n    jp nz, later\n    pop hl\nlater:\n    ret\ninternal:\n    push hl\n    jr .restore\n.restore:\n    pop hl\n    ret\nrepeat:\n    call nz, helper\n    call nz, helper\n    call nz, helper\n    ret\nwrapper:\n    call helper\n    ret nz\n", encoding="utf-8")
         (root / "asm" / "mod.asm").write_text("PUBLIC _foo, _bar, _orphan\nPUBLIC _typed\n_foo: push hl\n    ret\n_bar:\n    ret\n_orphan:\n    ret\n_typed:\n    ret\n", encoding="utf-8")
         (root / "lib" / "hidden.asm").write_text("hidden:\n    di\n    ret\n", encoding="utf-8")
+        (root / "asm" / "returns.asm").write_text(
+            "entry:\n    push bc\n    ld a,(hl)\n    or a\n    ret z\n    pop bc\n    ret\n"
+            "stream:\n    ld bc,0\n    otir\n    ret\n"
+            "copy:\n    ld bc,0\n    ldir\n    ret\n",
+            encoding="utf-8",
+        )
         (root / "build" / "gen.lst").write_text("    rst 8\n", encoding="utf-8")
         (root / "build" / "app.map").write_text("__BSS_END_tail = $9000 ;\n__register_sp = $FF00 ;\n", encoding="utf-8")
         (root / "vendor" / "bad.map").write_text("bad = $0000 ;\n", encoding="utf-8")
@@ -46,6 +52,11 @@ def main() -> int:
         assert "exit-with-interrupts-disabled" in z80
         stack_section = z80.split("[stack-delta-at-exit]", 1)[1].split("\n\n", 1)[0] if "[stack-delta-at-exit]" in z80 else ""
         assert "top.asm" not in stack_section
+        assert (
+            "returns.asm:5" in stack_section and "returns.asm:7" not in stack_section
+        ), stack_section
+        block_section = z80.split("[block-op-bc-zero]", 1)[1].split("\n\n", 1)[0]
+        assert "256" in block_section and "65536" in block_section, block_section
         assert "helper:" in z80 and "nz:" not in z80
         tail_section = z80.split("[call-followed-by-ret]", 1)[1].split("\n\n", 1)[0] if "[call-followed-by-ret]" in z80 else ""
         assert "wrapper" not in tail_section

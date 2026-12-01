@@ -11,6 +11,8 @@ and evidence datasets, schemas, runner code, and historical baseline are unchang
   unsupported settings, and permission spreading to other workers.
 - Distinguish workflow Medium from model reasoning effort `medium`.
 - Honor already-authorized work and preserve explicit read-only requests.
+- Two Spectranext cases check the user’s scope for repairs in the platform checkout,
+  including an explicit delegation to the external porting policy.
 - Read scope-relevant map sections and preserve explicit project read rules.
 - Skip irrelevant inventory/freshness scans; preserve artifact proof gates.
 - Reuse equivalent verified evidence without repeating valid checks.

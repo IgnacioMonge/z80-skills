@@ -109,7 +109,8 @@ PATTERNS: dict[str, tuple[str, str]] = {
     ),
 }
 
-RET_UNCOND_RE = re.compile(r"^\s*ret[imn]?\s*$", re.IGNORECASE)
+RET_UNCOND_RE = re.compile(r"^\s*ret(?:i|n)?\s*$", re.IGNORECASE)
+RET_COND_RE = re.compile(r"^\s*ret\s+(?:nz|z|nc|c|po|pe|p|m)\s*$", re.IGNORECASE)
 JUMP_RE = re.compile(r"^\s*(jp|jr)\s+(.+)$", re.IGNORECASE)
 DI_RE = re.compile(r"\bdi\b", re.IGNORECASE)
 EI_RE = re.compile(r"\bei\b", re.IGNORECASE)
@@ -364,7 +365,7 @@ def scan_asm_structure(
                     f"POP HL at line {prev_lineno} edits caller stack/control flow; prove every caller has identical stack depth",
                 )
 
-        if BLOCK_RE.search(stripped):
+        if BLOCK_RE.match(stripped):
             window = "\n".join(clean[max(0, idx - 6) : idx])
             if LD_BC_ZERO_RE.search(window):
                 add_hit(
@@ -373,7 +374,8 @@ def scan_asm_structure(
                     path,
                     lineno,
                     lines[idx],
-                    "block repeat follows an apparent BC=0 setup; on Z80 this means 65536 iterations",
+                    "verify BC is still zero: I/O repeats use B (256 iterations); "
+                    "LDIR/LDDR use BC (65536 transfers); CPIR/CPDR stop on a match or after 65536 comparisons",
                 )
 
         if DJNZ_RE.search(stripped):
@@ -389,7 +391,7 @@ def scan_asm_structure(
                     f"DJNZ loop in {current_label} contains a CALL in the scanned loop window; prove callee preserves B/BC",
                 )
 
-        if is_uncond_exit(stripped):
+        if is_uncond_exit(stripped) or RET_COND_RE.match(stripped):
             if stack_delta != 0:
                 add_hit(
                     hits,

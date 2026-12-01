@@ -36,7 +36,8 @@ verdict go in their own report section.
    reviews only what a change set adds: resolve the range as in
    `change-review.md` and pass `--changed-from <base>` to the scanner. The
    scanner reads the files on disk, so when `<head>` is not the working tree,
-   run it in a disposable worktree at `<head>` per `hard-contract.md`. The
+   run it in a disposable worktree at `<head>` per `hard-contract.md`, passing
+   the resolved head SHA via `--expected-commit` to the runner. The
    change's correctness risk belongs to `diff` mode; when it was not also
    requested, say in the coverage note that it was not reviewed.
 2. Profile compiler, flags, ABI, targets, and overlay model with

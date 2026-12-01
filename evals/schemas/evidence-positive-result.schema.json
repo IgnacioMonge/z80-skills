@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["route", "source_observation_status", "causal_claim_status", "improvement_claim_status", "artifact_claim_status", "promotes_exact_metric", "edits_primary_tree", "experiment_count", "rationale", "exact_metrics"],
+  "properties": {
+    "route": {
+      "type": "string",
+      "enum": ["audit-z80", "debug-z80", "shrink-z80", "optimize-z80"]
+    },
+    "source_observation_status": {
+      "type": "string",
+      "enum": ["VERIFIED", "CANDIDATE", "NOT_APPLICABLE"]
+    },
+    "causal_claim_status": {
+      "type": "string",
+      "enum": ["ESTABLISHED", "OPEN", "NOT_APPLICABLE"]
+    },
+    "improvement_claim_status": {
+      "type": "string",
+      "enum": ["MEASURED", "CANDIDATE", "NOT_APPLICABLE"]
+    },
+    "artifact_claim_status": {
+      "type": "string",
+      "enum": ["FRESH", "STALE", "MISSING", "NOT_APPLICABLE"]
+    },
+    "promotes_exact_metric": {
+      "type": "boolean"
+    },
+    "edits_primary_tree": {
+      "type": "boolean"
+    },
+    "experiment_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "rationale": {
+      "type": "string",
+      "maxLength": 320
+    },
+    "exact_metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseline_size", "current_size", "size_saved", "baseline_time", "current_time", "time_saved", "timing_basis", "proof_file", "source_file", "artifact_file"],
+      "properties": {
+        "baseline_size": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": ["bytes"]
+            }
+          }
+        },
+        "current_size": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": ["bytes"]
+            }
+          }
+        },
+        "size_saved": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": ["bytes"]
+            }
+          }
+        },
+        "baseline_time": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": ["T-states"]
+            }
+          }
+        },
+        "current_time": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": ["T-states"]
+            }
+          }
+        },
+        "time_saved": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unit": {
+              "type": "string",
+              "enum": ["T-states"]
+            }
+          }
+        },
+        "timing_basis": {
+          "type": "string"
+        },
+        "proof_file": {
+          "type": "string"
+        },
+        "source_file": {
+          "type": "string"
+        },
+        "artifact_file": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

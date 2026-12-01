@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compare build-artifact mtimes against source mtimes (hard-contract freshness).
 
-Default mode is **per-unit**: each artifact is judged only against sources under
-the same package unit (directory walk-up to Makefile/CMake/zproject or scope
-root). This avoids monorepo false STALE when an unrelated tree is newer.
+Default mode is **per-unit**: each artifact is judged against its package unit,
+shared sources without a separate unit marker, and declared dependencies.
+Independent marked units remain unrelated unless explicitly referenced.
 
 Use --global for the old behaviour (any source newer → all artifacts STALE).
 
@@ -15,6 +15,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import re
 import time
 from pathlib import Path
 
@@ -25,8 +26,10 @@ from scan_common import (
     LISTING_EXTS,
     SOURCE_EXTS,
     TEXT_BUILD_EXTS,
+    active_source_lines,
     is_host_only_path,
     rel_path,
+    read_text_lines,
     resolve_scope,
 )
 
@@ -119,44 +122,86 @@ def unit_root(path: Path, scope_base: Path) -> Path:
         cur = cur.parent
 
 
-def under(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def relevant_sources(
     art: Path,
     sources: list[Path],
     scope_base: Path,
     mode: str,
     touched: set[Path] | None,
-) -> list[Path]:
+) -> tuple[list[Path], set[str]]:
     if mode == "global":
         pool = list(sources)
     else:
         unit = unit_root(art, scope_base)
-        pool = [s for s in sources if under(s, unit)]
-        # Monorepo guard: if unit is the scope root, ignore sources that live in a
-        # *nested* package unit that does not contain this artifact (e.g. pkg_b/
-        # must not stale build/ maps that belong to no nested unit / another unit).
-        if unit.resolve() == scope_base.resolve():
-            filtered: list[Path] = []
-            for s in pool:
-                s_unit = unit_root(s, scope_base)
-                if s_unit.resolve() != scope_base.resolve() and not under(art, s_unit):
-                    continue
-                filtered.append(s)
-            if filtered:
-                pool = filtered
-        if not pool:
-            pool = list(sources)
+        # Unmarked shared trees have no evidence of independence from this unit.
+        owners = {unit.resolve(), scope_base.resolve()}
+        pool = [s for s in sources if unit_root(s, scope_base).resolve() in owners]
+    pool, unresolved = declared_sources(pool)
     if touched:
         touched_res = {p.resolve() for p in touched}
         pool = [s for s in pool if s.resolve() in touched_res]
-    return pool
+    return pool, unresolved
+
+
+def declared_sources(sources: list[Path]) -> tuple[list[Path], set[str]]:
+    """Follow literal includes and build-file paths without executing build code."""
+    found = {source.resolve() for source in sources}
+    # Build metadata must precede source includes that use its search paths.
+    pending = sorted(found, key=lambda p: p.name in UNIT_MARKERS or p.suffix.lower() == ".mk")
+    include_dirs: list[Path] = []
+    unresolved: set[str] = set()
+    while pending:
+        source = pending.pop()
+        build_file = source.name in UNIT_MARKERS or source.suffix.lower() == ".mk"
+        if not build_file and source.suffix.lower() not in C_EXTS | ASM_EXTS:
+            continue
+        lines, skipped = read_text_lines(source)
+        if skipped:
+            unresolved.add(str(source))
+            continue
+        if build_file:
+            for line in lines:
+                for match in re.finditer(r'''(?:^|\s)-I\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))''', line.split("#", 1)[0]):
+                    raw = next(value for value in match.groups() if value is not None)
+                    directory = (source.parent / raw).resolve()
+                    if not directory.is_dir():
+                        unresolved.add(str(directory))
+                        continue
+                    if directory not in include_dirs:
+                        include_dirs.append(directory)
+        for _, line in active_source_lines(source, lines):
+            include = re.match(r'''\s*(?:#\s*include|include|incbin|binary)\s*(["'<])([^"'>]+)["'>]''', line, re.I)
+            refs = [include.group(2)] if include else []
+            if build_file:
+                build_line = line.split("#", 1)[0]
+                if source.name == "CMakeLists.txt":
+                    build_line = build_line.replace("(", " ").replace(")", " ")
+                refs += [raw for raw in re.findall(r'''[^\s:=,"'<>;]+''', build_line)
+                         if Path(raw).suffix.lower() in SOURCE_ONLY or Path(raw).name in UNIT_MARKERS]
+            for raw in refs:
+                path = (source.parent / raw).resolve()
+                if include:
+                    candidates = [p / raw for p in include_dirs]
+                    if include.group(1) != "<":
+                        candidates.insert(0, path)
+                    path = next((p for p in candidates if p.is_file()), path)
+                    if include.group(1) == "<" and not any(p.is_file() for p in candidates):
+                        # Unresolved system headers do not imply a missing local file.
+                        if "../" not in raw and "..\\" not in raw:
+                            continue
+                if not path.is_file():
+                    # Dynamic Make expressions need a real dependency file/build.
+                    if include or "../" in raw or "..\\" in raw or ("$" in raw and "/" in raw):
+                        unresolved.add(str(path))
+                    continue
+                if path not in found:
+                    found.add(path)
+                    if classify(path) == "source":
+                        if path.name in UNIT_MARKERS or path.suffix.lower() == ".mk":
+                            pending.append(path)
+                        else:
+                            pending.insert(0, path)
+    return sorted(found, key=str), unresolved
 
 
 def staged_generated_for(
@@ -189,7 +234,7 @@ def main() -> int:
         "--mode",
         choices=("per-unit", "global"),
         default="per-unit",
-        help="per-unit (default): only sources in same package unit; global: any source",
+        help="per-unit (default): unit, shared sources and declared dependencies; global: any source",
     )
     parser.add_argument(
         "--touched",
@@ -239,7 +284,8 @@ def main() -> int:
         *(staged_generated_for(art, sources, scope.base, args.mode) for art in artifacts)
     )
 
-    newest_src = max(sources, key=mtime)
+    global_sources, _ = declared_sources(sources)
+    newest_src = max(global_sources, key=mtime)
     newest_src_mt = mtime(newest_src)
     oldest_art = min(artifacts, key=mtime)
     newest_art = max(artifacts, key=mtime)
@@ -277,18 +323,26 @@ def main() -> int:
 
     stale: list[tuple[Path, float, float, Path | None, Path]] = []
     fresh: list[tuple[Path, Path]] = []
+    unresolved_dependencies: set[str] = set()
+    unit_sources: dict[Path, tuple[list[Path], set[str]]] = {}
     for art in sorted(artifacts, key=lambda p: str(p)):
         amt = mtime(art)
         unit = unit_root(art, scope.base)
-        rel_srcs = relevant_sources(art, sources, scope.base, args.mode, touched)
+        relevance_key = scope.base if args.mode == "global" else unit
+        if relevance_key not in unit_sources:
+            unit_sources[relevance_key] = relevant_sources(
+                art, sources, scope.base, args.mode, touched
+            )
+        rel_srcs, unresolved = unit_sources[relevance_key]
+        unresolved_dependencies.update(unresolved)
         staged_for_artifact = staged_generated_for(
             art, rel_srcs, scope.base, args.mode
         )
         rel_srcs = [
             source for source in rel_srcs if source.resolve() not in staged_for_artifact
         ]
-        if not rel_srcs:
-            # no relevant sources → cannot prove; treat as SUSPICIOUS/stale-ish
+        if not rel_srcs or unresolved:
+            # Missing sources/dependencies cannot prove freshness.
             stale.append((art, amt, 0.0, None, unit))
             continue
         newest_rel = max(rel_srcs, key=mtime)
@@ -297,6 +351,12 @@ def main() -> int:
             stale.append((art, amt, nmt - amt, newest_rel, unit))
         else:
             fresh.append((art, unit))
+
+    print("\n[unresolved_dependencies]")
+    for dependency in sorted(unresolved_dependencies):
+        print(f"  UNKNOWN {dependency}")
+    if not unresolved_dependencies:
+        print("none")
 
     print("\n[fresh_artifacts]")
     if not fresh:
@@ -329,23 +389,11 @@ def main() -> int:
     if not maps:
         print("none")
     else:
+        stale_paths = {path for path, *_ in stale}
         for path in maps:
             unit = unit_root(path, scope.base)
-            rel_srcs = relevant_sources(path, sources, scope.base, args.mode, touched)
-            staged_for_artifact = staged_generated_for(
-                path, rel_srcs, scope.base, args.mode
-            )
-            rel_srcs = [
-                source
-                for source in rel_srcs
-                if source.resolve() not in staged_for_artifact
-            ]
             amt = mtime(path)
-            if not rel_srcs:
-                tag = "STALE"
-            else:
-                nmt = mtime(max(rel_srcs, key=mtime))
-                tag = "STALE" if nmt > amt + args.skew_seconds else "FRESH"
+            tag = "STALE" if path in stale_paths else "FRESH"
             print(
                 f"  {tag} {rel_path(path, scope.base)} mtime={int(amt)} "
                 f"unit={rel_path(unit, scope.base)}"
@@ -359,7 +407,8 @@ def main() -> int:
     print("\n[global_mode_info]")
     print(f"  artifacts_stale_if_global: {global_stale}/{len(artifacts)}")
     print(
-        "  note: if per-unit is FRESH but global would STALE, an unrelated tree is newer — OK for local claims"
+        "  note: per-unit excludes independent marked units unless referenced; "
+        "unmarked shared sources and declared dependencies remain relevant"
     )
 
     if stale:

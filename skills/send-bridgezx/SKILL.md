@@ -86,7 +86,9 @@ files, notes, or project instructions, and do not take them from there.
 5. With neither option, a single registered device is used while it agrees with
    `last_ip`; otherwise the executor fails and lists the devices. With an empty
    registry it uses `last_ip`, then the first history entry. If no IP exists,
-   ask for it.
+   ask for it. A remembered address for a named device requires a matching
+   registered MAC. If the MAC cannot be verified, ask for the IP currently
+   displayed on that machine and pass it explicitly.
 
 The executor probes only the selected IP. Do not fall through to another
 remembered machine, because a reachable older host may be the wrong Spectrum.
@@ -104,7 +106,7 @@ protocol logic, GUI automation, or a separately maintained IP file.
 
 - Exit `0`: report device, IP, detected target, destination (or server
   directory), and the successful BridgeZX summary.
-- Exit `5`: another machine answered; nothing was sent and the registry is
+- Exit `5`: the machine identity differs or cannot be verified at its remembered IP; nothing was sent and the registry is
   unchanged. Report the exact message and ask for the current IP of the
   requested machine. Do not try other IPs or `--forget` unless the user asks.
 - Ordinary failure: report the failing source/operation and BridgeZX message.

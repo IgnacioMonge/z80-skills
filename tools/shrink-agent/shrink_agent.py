@@ -282,7 +282,7 @@ def build_all(cfg: Config, wt: Path, cache: Path, python: str) -> dict[str, Targ
     """Build and measure every target in order.
 
     A target with an empty build measures what the previous build produced. A `files` target yields one
-    entry per matched file, keyed "<target>/<file name>", so each overlay or bank is gated on its own.
+    entry per matched file, keyed "<target>/<worktree-relative path>", so each overlay or bank is gated on its own.
     """
     results: dict[str, TargetResult] = {}
     for t in cfg.targets:
@@ -303,7 +303,7 @@ def build_all(cfg: Config, wt: Path, cache: Path, python: str) -> dict[str, Targ
                 results[t.name] = TargetResult(False, error=f"no files match {t.files}")
                 break
             for p in matches:
-                results[f"{t.name}/{p.name}"] = TargetResult(True, p.stat().st_size)
+                results[f"{t.name}/{p.relative_to(wt).as_posix()}"] = TargetResult(True, p.stat().st_size)
             continue
         tdir = cache / t.name
         tdir.mkdir(parents=True, exist_ok=True)

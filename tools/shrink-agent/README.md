@@ -123,6 +123,10 @@ See `examples/bitstream.toml`. Key fields:
 | `agent.max_rounds` | Proposal plus repair rounds per routine. |
 | `agent.max_attempts_per_routine` | Times a routine may be revisited in one run. |
 
+File targets use keys such as `banks/build/a/CODE.bin`, retaining the path from
+the worktree root so identically named files in different directories are
+measured and gated separately.
+
 ## Limits
 
 - Routine boundaries come from the linker map: a routine's size runs to the

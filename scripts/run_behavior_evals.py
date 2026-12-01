@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -193,7 +194,6 @@ def fingerprint_files(paths: list[Path]) -> dict[str, Any]:
         "algorithm": "sha256",
         "digest": digest.hexdigest(),
         "file_count": len(files),
-        "installed_content_verified": False,
     }
 
 
@@ -342,17 +342,57 @@ def resolve_codex_bin(command: str) -> str:
 
 def installed_version(codex_bin: str) -> str | None:
     result = subprocess.run(
-        [codex_bin, "plugin", "list"],
+        [codex_bin, "plugin", "list", "--marketplace", "personal", "--json"],
         cwd=ROOT,
         text=True,
         capture_output=True,
         check=False,
     )
-    match = re.search(
-        rf"(?m)^{re.escape(PLUGIN_NAME)}\s+installed, enabled\s+(\S+)",
-        result.stdout,
+    if result.returncode:
+        raise SystemExit(result.stderr.strip() or "codex plugin list failed")
+    for plugin in json.loads(result.stdout)["installed"]:
+        if plugin["pluginId"] == PLUGIN_NAME and plugin["enabled"]:
+            return plugin["version"]
+    return None
+
+
+def runtime_files(root: Path) -> dict[str, str]:
+    """Inventory the Codex manifest, skills and their bundled tools by relative path."""
+    paths = [root / ".codex-plugin/plugin.json"]
+    for directory in ("skills", "scripts", "tools"):
+        paths.extend(
+            path for path in (root / directory).rglob("*")
+            if path.is_file() and "__pycache__" not in path.relative_to(root).parts
+            and path.suffix not in {".pyc", ".pyo"}
+        )
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in paths
+    }
+
+
+def verify_installation(codex_bin: str, allow_version_mismatch: bool) -> dict[str, Any]:
+    version = installed_version(codex_bin)
+    if not version or Path(version).name != version or version in {".", ".."}:
+        raise SystemExit(f"cannot identify an enabled installation of {PLUGIN_NAME}")
+    authored = manifest_version()
+    if version != authored and not allow_version_mismatch:
+        raise SystemExit(f"installed version {version!r} does not match manifest {authored!r}; reinstall")
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    cache = home / "plugins" / "cache" / "personal" / "z80-skills" / version
+    if not (cache / ".codex-plugin/plugin.json").is_file():
+        raise SystemExit(f"installed plugin manifest missing: {cache}")
+    current, installed = runtime_files(ROOT), runtime_files(cache)
+    differences = sorted(
+        name for name in current.keys() | installed.keys() if current.get(name) != installed.get(name)
     )
-    return match.group(1) if match else None
+    if differences and version == authored:
+        raise SystemExit("installed content differs; reinstall before evaluating:\n" + "\n".join(differences))
+    digest = hashlib.sha256(json.dumps(installed, sort_keys=True).encode()).hexdigest()
+    return {
+        "version": version, "root": str(cache), "digest": digest, "file_count": len(installed),
+        "installed_content_verified": not differences, "different_files": differences,
+    }
 
 
 def evaluation_prompt(case: dict[str, Any]) -> str:
@@ -497,7 +537,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--results-dir", type=Path, default=ROOT / "evals" / "results")
     parser.add_argument("--allow-version-mismatch", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--check-installed", action="store_true",
+                      help="compare installed Codex runtime files byte for byte and exit without inference")
     return parser.parse_args()
 
 
@@ -507,6 +550,9 @@ def main() -> int:
         codex_bin = resolve_codex_bin(args.codex_bin)
     except FileNotFoundError as exc:
         raise SystemExit(str(exc)) from exc
+    if args.check_installed:
+        print(json.dumps(verify_installation(codex_bin, False), indent=2))
+        return 0
     suites = tuple(path.resolve() for path in args.suite) if args.suite else DEFAULT_SUITES
     cases: list[dict[str, Any]] = []
     for suite in suites:
@@ -524,12 +570,7 @@ def main() -> int:
         return 0
 
     authored_version = manifest_version()
-    active_version = installed_version(codex_bin)
-    if active_version != authored_version and not args.allow_version_mismatch:
-        raise SystemExit(
-            f"installed {PLUGIN_NAME} version {active_version!r} does not match "
-            f"manifest version {authored_version!r}; reinstall before evaluating"
-        )
+    installation = verify_installation(codex_bin, args.allow_version_mismatch)
 
     source_before = evaluated_source_fingerprint(cases, suites)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -554,10 +595,17 @@ def main() -> int:
         evaluated_source_fingerprint(cases, suites)["digest"]
         != source_before["digest"]
     )
+    try:
+        installation_stable = installation == verify_installation(codex_bin, args.allow_version_mismatch)
+    except (OSError, ValueError, SystemExit) as exc:
+        print(f"installation verification failed after evaluation: {exc}")
+        installation_stable = False
     report = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "manifest_version": authored_version,
-        "installed_version": active_version,
+        "installed_version": installation["version"],
+        "installation": installation,
+        "installation_stable": installation_stable,
         "requested_model": args.model,
         "runtime_confirmed_model": sorted({
             record["telemetry"]["runtime_confirmed_model"]
@@ -582,7 +630,7 @@ def main() -> int:
     output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({key: report[key] for key in ("passed", "failed", "routing")}, indent=2))
     print(f"results: {output}")
-    return 0 if report["failed"] == 0 else 1
+    return 0 if not report["failed"] and not source_changed and installation_stable else 1
 
 
 if __name__ == "__main__":

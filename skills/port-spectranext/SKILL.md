@@ -20,9 +20,9 @@ when it needs a product lifecycle, or to `$workflow` for bounded engineering.
 
 Work on the Spectranext driver, tools, firmware contract, or generic pipeline
 is platform work, not part of the consumer seam. Keep it in the Spectranext
-repository and in its own commit. When the live external canon grants standing
-escalation for a bounded generic repair, use that authorization and continue
-without asking the user to repeat it.
+repository and in its own commit. A platform repair requires user authorization covering that repository,
+either directly or by explicitly delegating bounded repair decisions to the
+external porting policy. Reuse that authorization within its scope.
 
 ## Workflow Core
 
@@ -93,10 +93,8 @@ capacity reduces parallelism, not gates or required evidence.
   investigation is a material blocker; return its verified result to the same
   port state.
 - If the declared seam cannot preserve protected product behavior, stop the
-  port. Keep a product change separate from the port seam. Route a required
-  generic Spectranext repair through the live authority policy instead of
-  widening the manifest; perform it immediately when that policy grants
-  standing authorization.
+  port. Keep a product change separate from the port seam. Apply the platform-repair authorization boundary above before working
+  in the separate Spectranext checkout.
 - After a passing gate report, read
   `references/evidence-and-handoffs.md` before hardware or final handoff work.
 

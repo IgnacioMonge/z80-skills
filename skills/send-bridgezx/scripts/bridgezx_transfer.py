@@ -222,8 +222,10 @@ def _verify(
     target: str,
     mac: str | None,
     devices: dict[str, dict[str, Any]],
+    *,
+    explicit_ip: bool,
 ) -> tuple[str | None, str | None]:
-    """Return (device name, problem); a problem means the wrong machine answered."""
+    """Return the device name and any identity check failure."""
     owner = next((n for n, d in devices.items() if mac and d.get("mac") == mac), None)
     if name is None:
         return owner, None
@@ -238,6 +240,8 @@ def _verify(
                 f"supply the current IP of '{name}', or --forget {name} if its Wi-Fi "
                 "module was replaced"
             )
+        if not (stored and mac) and not explicit_ip:
+            return name, f"cannot verify '{name}' at its remembered IP; supply its current --ip"
         if not (stored and mac) and known.get("target") not in (None, target):
             return name, (
                 f"{ip} runs the {target} server but '{name}' is registered as "
@@ -413,9 +417,9 @@ def run(args: argparse.Namespace, api: BridgeZXAPI) -> int:
             file=sys.stderr,
         )
         return EXIT_ERROR
-    name, problem = _verify(name, ip, detected, mac, devices)
+    name, problem = _verify(name, ip, detected, mac, devices, explicit_ip=bool((args.ip or "").strip()))
     if problem:
-        print(f"error: wrong machine, nothing sent: {problem}", file=sys.stderr)
+        print(f"error: machine identity check failed, nothing sent: {problem}", file=sys.stderr)
         return EXIT_WRONG_MACHINE
 
     api.remember_ip(ip)

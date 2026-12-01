@@ -91,6 +91,35 @@ class RunInWorktreeTest(unittest.TestCase):
             self.assertTrue((worktree / "gate-ran").is_file())
             self.assertFalse((primary / "gate-ran").exists())
 
+            base = subprocess.check_output(
+                ["git", "-C", str(primary), "rev-parse", "HEAD"], text=True
+            ).strip()
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(primary),
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "advance primary",
+                ],
+                check=True,
+            )
+            gate = command[: command.index("--")]
+            probe = ["--", sys.executable, "-c", "print('historical build')"]
+            for options, status in (
+                ([], 2),
+                (["--expected-commit", "0" * len(base)], 2),
+                (["--expected-commit", base], 0),
+            ):
+                with self.subTest(options=options):
+                    result = subprocess.run(
+                        gate + options + probe, capture_output=True, text=True
+                    )
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual("historical build" in result.stdout, status == 0)
+
             command[command.index(str(worktree))] = str(primary)
             command[-1] = (
                 "from pathlib import Path; "

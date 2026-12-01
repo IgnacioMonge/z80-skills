@@ -9,6 +9,37 @@ from tstate_estimate import clean, estimate
 MODULE = Path(__file__).with_name("tstate_estimate.py")
 
 class TstateEstimateTest(unittest.TestCase):
+    def test_internal_operand_spacing_preserves_timings_and_expressions(self):
+        cases = {
+            "ld a,( hl )": 7,
+            "inc ( ix + 1 )": 23,
+            "ex ( sp ),hl": 19,
+            "ld a,( bc )": 7,
+            "jp ( iy )": 8,
+            "bit 0,( hl )": 12,
+            "sll ( iy - offset ),b": 23,
+            "out ( c ),0": 12,
+            "ld ixh,limit - 1": 11,
+            "ld a,( table + offset )": 13,
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(estimate(*clean(source)), expected)
+        self.assertEqual(clean("ld ixh,limit - 1"), ("ld", "ixh,limit - 1"))
+
+    def test_annotation_audit_internal_operand_spacing(self):
+        result = self.run_audit(
+            "ld a,( hl ) ; 7T\ninc ( ix + 1 ) ; 23T\nex ( sp ),hl ; 19T\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("estimated_static_tstates_single_pass: 49", result.stdout)
+        self.assertEqual(result.stdout.count("match:"), 3)
+        result = self.run_audit(
+            "ld a,( hl ) ; 13T\ninc ( ix + 1 ) ; 4T\nex ( sp ),hl ; 4T\n"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.count("mismatch:"), 3)
+
     def test_index_halves_and_sll_timings(self):
         cases = {"sll a": 8, "sll (hl)": 15, "sll (ix+1)": 23,
                  "sll (iy-2),b": 23, "ld h,(ix+1)": 19,

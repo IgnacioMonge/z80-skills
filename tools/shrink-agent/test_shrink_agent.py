@@ -405,6 +405,26 @@ def test_files_target_measures_each_file_from_the_previous_build(tmp_path):
     assert not res["ovl"].ok and "no files match" in res["ovl"].error
 
 
+def test_files_target_keeps_same_named_files_and_their_individual_deltas(tmp_path):
+    for folder in ("a", "b"):
+        path = tmp_path / "build" / folder / "CODE.bin"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"x" * 100)
+    cfg = _cfg(tmp_path, targets=[sa.Target("banks", files="build/*/*.bin")])
+    before = sa.build_all(cfg, tmp_path, tmp_path / "cache", sa.python_for_shell(cfg))
+    assert {k: v.size for k, v in before.items()} == {
+        "banks/build/a/CODE.bin": 100, "banks/build/b/CODE.bin": 100,
+    }
+    (tmp_path / "build/a/CODE.bin").write_bytes(b"x" * 1000)
+    (tmp_path / "build/b/CODE.bin").write_bytes(b"x" * 99)
+    after = sa.build_all(cfg, tmp_path, tmp_path / "cache", sa.python_for_shell(cfg))
+    assert {k: after[k].size - v.size for k, v in before.items()} == {
+        "banks/build/a/CODE.bin": 900, "banks/build/b/CODE.bin": -1,
+    }
+    assert sum(v.size for v in after.values()) == 1099
+    assert sa.missing_targets(cfg, after) == []
+
+
 def test_source_path_strips_parent_dirs_when_the_compiler_ran_elsewhere(tmp_path):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.c").write_text("int f(void)\n{\n}\n")

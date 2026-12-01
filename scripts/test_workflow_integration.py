@@ -354,6 +354,18 @@ class WorkflowIntegrationTest(unittest.TestCase):
                 " ".join(contract.split()),
             )
 
+    def test_platform_repair_requires_user_scope(self) -> None:
+        cases = {case["id"]: case["expected"] for case in (
+            json.loads(line) for line in (ROOT / "evals/policy.jsonl").read_text(encoding="utf-8").splitlines()
+        )}
+        for name, authorized in (("consumer-only", False), ("user-delegated", True)):
+            with self.subTest(name=name):
+                case = cases[f"policy-spectranext-platform-{name}"]
+                self.assertEqual(case["primary_edit_authorized"], authorized)
+                self.assertEqual(case["request_new_approval"], not authorized)
+        contract = " ".join((PORT / "references/hard-contract.md").read_text(encoding="utf-8").split())
+        self.assertIn("user has authorized changes to the platform repository", contract)
+
     def test_spectranext_port_route_uses_the_external_consumer_pipeline(self) -> None:
         router = (ROUTER / "SKILL.md").read_text(encoding="utf-8")
         port = (PORT / "SKILL.md").read_text(encoding="utf-8")

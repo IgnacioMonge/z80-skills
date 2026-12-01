@@ -154,6 +154,24 @@ repository; these entries track development toward the first published release.
 
 ### Fixed
 
+- The Z80 scanners recognize more table and callback references, resolve
+  flattened module names from map locations and exclude host files and
+  listings from the optimization source timestamp check.
+- `shrink-z80` checks shared build inputs before confirming artifact freshness.
+  The optional shrink-agent measures same-named banks in different directories
+  separately and rejects growth in any measured bank.
+- `optimize-z80` handles whitespace in instruction operands, retains large
+  symbol spans within their section and reports added or removed JSON metrics.
+- `audit-z80` checks stack state on taken conditional returns and distinguishes
+  block I/O counts from block memory operations. Historical comparison worktrees
+  can now pin the exact base or head commit while retaining isolation checks.
+- BridgeZX requires verified device identity at a remembered registry address or
+  a current IP supplied by the user. Spectranext platform repairs now require
+  user authorization covering that checkout.
+- Codex package 0.8.11 refreshes the installed copy. Behavior evaluations
+  verify runtime file contents and include positive, source-bound metric cases
+  for audit, shrink and optimize.
+
 - `shrink-z80`, `optimize-z80` and shrink-agent no longer treat `call foo`
   plus `ret` to `jp foo` as unconditionally safe: the rewrite now requires the
   return address on top of the stack and a callee that does not read or

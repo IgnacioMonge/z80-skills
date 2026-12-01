@@ -38,7 +38,11 @@ def main():
         keys = sorted(set(ja) | set(jb))
         for k in keys:
             va, vb = ja.get(k), jb.get(k)
-            if va != vb and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
+            if k not in ja:
+                print(f"{k}: added {vb}")
+            elif k not in jb:
+                print(f"{k}: removed {va}")
+            elif va != vb and isinstance(va, (int, float)) and isinstance(vb, (int, float)):
                 print(f"{k}: {va} -> {vb} ({vb - va:+})")
         return
     print(f"{a.name}: {a.stat().st_size}")

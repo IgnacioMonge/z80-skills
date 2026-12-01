@@ -98,8 +98,10 @@ def estimate_sizes(syms, tails=None):
             nxt = folded[i + 1]["addr"] if i + 1 < len(folded) else sec_tail
             if nxt is None:
                 continue
+            if sec_tail is not None:
+                nxt = min(nxt, sec_tail)
             size = nxt - s["addr"]
-            if 0 < size < 8192:
+            if size > 0:
                 r = dict(s)
                 r["size_est"] = size
                 r["group"] = key

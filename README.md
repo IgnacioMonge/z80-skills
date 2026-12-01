@@ -540,7 +540,10 @@ python3 scripts/run_behavior_evals.py --suite evals/routing.jsonl
 python3 scripts/run_behavior_evals.py --suite evals/evidence.jsonl
 ```
 
-The runner refuses a stale installed plugin unless overridden. It records
+Run `python3 scripts/run_behavior_evals.py --check-installed` to verify the active
+Codex copy without calling a model. Live evaluations compare the manifest, skills,
+scripts and bundled tools by relative path and SHA-256. A mismatch within the same
+version stops the run and lists the differing files. The runner records
 per-route precision and recall and writes ignored JSON results and per-case
 traces under `evals/results/`. Use `--model` and `--reasoning-effort` to make a
 comparison explicit, and keep cases, fixtures, model, and effort fixed when you

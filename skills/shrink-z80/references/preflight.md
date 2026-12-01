@@ -56,7 +56,13 @@ If a value is unknown, say `unknown`. Do not fake precision.
 
 ## Freshness modes (P3)
 
-- Default: `artifact_freshness.py` **per-unit** (sources in same package unit as the map).
-- Monorepo: unrelated trees do not force STALE on local maps.
+- Default: `artifact_freshness.py` **per-unit** (same unit, unmarked shared trees,
+  and recursively reachable literal source-relative includes/build-file paths,
+  even outside the scope). Literal build `-I` directories resolve quoted and
+  angle includes; unused headers in independent units stay unrelated, and system
+  headers without a declared local search path are not marked missing.
+- Monorepo: independent marked units do not force STALE unless referenced.
+  Unresolved local includes or cross-unit build paths prevent FRESH; rebuild or
+  provide resolved dependencies for dynamic build expressions.
 - Strict: `--mode global` or CI `--touched path...`.
 - Net claims: run `net_compression_check.py` with measured integers (Net_storage vs RAM_peak_delta).

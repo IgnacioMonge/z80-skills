@@ -288,7 +288,9 @@ class DeviceRegistryTest(unittest.TestCase):
                 self.run_with(config=config)
         for config in (lone, {**lone, "last_ip": "192.0.2.10"}):
             code, api, _out, _err = self.run_with(
-                config=config, probe=Probe(target="classic")
+                config=config,
+                table={"192.0.2.10": MAC_A},
+                probe=Probe(target="classic"),
             )
             self.assertEqual(code, 0)
             api.probe.assert_called_once_with("192.0.2.10", port=6144)
@@ -362,6 +364,20 @@ class DeviceRegistryTest(unittest.TestCase):
                 api.send_queue.assert_not_called()
                 api.save_config.assert_not_called()
                 api.remember_ip.assert_not_called()
+
+    def test_remembered_named_ip_needs_identity_even_for_same_target(self) -> None:
+        for options in ({"device": "next"}, {}):
+            with self.subTest(options=options):
+                config = {"devices": {"next": registry()["devices"]["next"]}}
+                code, api, _, err = self.run_with(config=config, **options)
+                self.assertEqual(code, MODULE.EXIT_WRONG_MACHINE)
+                self.assertIn("--ip", err)
+                api.send_queue.assert_not_called()
+                api.save_config.assert_not_called()
+                api.remember_ip.assert_not_called()
+        code, api, _, _ = self.run_with(device="next", ip="192.0.2.20")
+        self.assertEqual(code, 0)
+        api.send_queue.assert_called_once()
 
     def test_silent_stale_ip_reports_where_the_mac_went_without_probing_it(
         self,

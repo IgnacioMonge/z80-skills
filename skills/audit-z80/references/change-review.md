@@ -38,7 +38,10 @@ tree stays read-only.
 | Ports, paging, ROM/firmware calls, or timing-sensitive loops | Target and model constraints from `spectrum-hardware-esxdos.md` |
 
 When a check needs base-versus-head artifacts, build the base in a disposable
-worktree per `hard-contract.md` and compare the same targets and flags. Without
+worktree per `hard-contract.md`. Resolve the selected base and head to full
+commit IDs in the primary repository. For a historical worktree, pass
+`--expected-commit <resolved-commit>` before the runner's `--` separator.
+Compare the same targets and flags. Without
 both builds, mark the dependent item `NEEDS BUILD`.
 
 ## Findings

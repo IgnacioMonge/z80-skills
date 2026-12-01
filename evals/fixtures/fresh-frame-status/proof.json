@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "target": "classic-z80",
+  "origin": 32768,
+  "timing_basis": "static-uncontended-instruction-count",
+  "call_overhead_included": false,
+  "ret_included": true,
+  "physical_measurement": false,
+  "baseline": {
+    "source": "src/baseline.asm",
+    "source_sha256": "a9b687dc222a68dd768d8d96d4f9dc60d669ca472891dad3d0adda40cffdd21f",
+    "artifact": "artifacts/baseline.bin",
+    "artifact_sha256": "35387080e1befb46b0680dc6c97a7853ac7177b6aa4659b55e67d3dc9f77accd"
+  },
+  "current": {
+    "source": "src/current.asm",
+    "source_sha256": "83161bb607e2629582126056ba00baac92d43915123581b151838039b55ca984",
+    "artifact": "artifacts/current.bin",
+    "artifact_sha256": "f4f408badebc93caf0f3248939695d2015d633f13931dea0bb14868e45f6e853"
+  }
+}

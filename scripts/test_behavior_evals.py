@@ -86,6 +86,32 @@ class BehaviorEvalTest(unittest.TestCase):
         self.assertTrue(behavior.matches_expected(actual, {"route": "audit-z80"}))
         self.assertFalse(behavior.matches_expected(actual, {"route": "workflow"}))
 
+    def test_same_version_drift_blocks_inference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "source"
+            home = Path(tmp) / "codex"
+            installed = home / "plugins/cache/personal/z80-skills/1.2.3"
+            for tree in (root, installed):
+                (tree / ".codex-plugin").mkdir(parents=True)
+                (tree / ".codex-plugin/plugin.json").write_text('{"version":"1.2.3"}')
+                (tree / "skills").mkdir()
+                (tree / "skills/SKILL.md").write_text("identical")
+            with (
+                mock.patch.object(behavior, "ROOT", root),
+                mock.patch.dict("os.environ", {"CODEX_HOME": str(home)}),
+                mock.patch.object(behavior, "installed_version", return_value="1.2.3"),
+            ):
+                check = behavior.verify_installation("codex", False)
+                self.assertTrue(check["installed_content_verified"])
+                self.assertEqual(check["file_count"], 2)
+                (installed / "skills/SKILL.md").write_text("different")
+                with self.assertRaisesRegex(SystemExit, "skills/SKILL.md"):
+                    behavior.verify_installation("codex", False)
+                (installed / "skills/SKILL.md").unlink()
+                (installed / "skills/obsolete.md").write_text("older install")
+                with self.assertRaisesRegex(SystemExit, "obsolete.md"):
+                    behavior.verify_installation("codex", False)
+
     def test_codex_command_resolves_to_platform_launcher(self) -> None:
         launcher = r"C:\Users\example\AppData\Roaming\npm\codex.CMD"
         with mock.patch.object(behavior.shutil, "which", return_value=launcher):

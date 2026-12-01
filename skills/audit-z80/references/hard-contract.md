@@ -44,6 +44,8 @@ defaults change only when the user explicitly requests that change.
      `<skill-dir>/../../scripts/run_in_worktree.py` exists. Invoke the verified
      runner, passing
      `--primary <primary-root> --worktree <worktree-root> -- <command>`.
+     For an explicit historical comparison, insert `--expected-commit <full-sha>`
+     before `--` using the commit resolved from the requested range.
      Never pass the temporary directory as a wrapper `cwd`: a rejected,
      substituted, or unverifiable `cwd` is a hard failure, never permission to
      retry the gate in the primary tree.

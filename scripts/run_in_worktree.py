@@ -70,6 +70,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--primary", required=True, help="Primary Git worktree root")
     parser.add_argument("--worktree", required=True, help="Disposable Git worktree root")
+    parser.add_argument("--expected-commit", help="Full commit ID of an explicitly selected historical revision (default: primary HEAD)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[:1] == ["--"]:
@@ -96,8 +97,9 @@ def main() -> int:
             raise GateError("primary and disposable worktree are not from the same repository")
         if git_value(worktree, "--abbrev-ref", "HEAD") != "HEAD":
             raise GateError("disposable worktree must be detached")
-        if git_value(primary, "HEAD") != git_value(worktree, "HEAD"):
-            raise GateError("primary and disposable worktree must start at the same revision")
+        expected = args.expected_commit if args.expected_commit is not None else git_value(primary, "HEAD")
+        if git_value(worktree, "HEAD") != expected:
+            raise GateError(f"disposable worktree HEAD must match expected commit {expected}")
         return subprocess.run(
             args.command,
             cwd=str(worktree),

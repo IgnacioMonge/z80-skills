@@ -567,7 +567,11 @@ python3 scripts/run_behavior_evals.py --suite evals/routing.jsonl
 python3 scripts/run_behavior_evals.py --suite evals/evidence.jsonl
 ```
 
-El runner rechaza un plugin instalado obsoleto salvo que se fuerce. Registra
+Ejecuta `python3 scripts/run_behavior_evals.py --check-installed` para verificar
+la copia activa en Codex sin llamar a un modelo. Las evaluaciones comparan el
+manifiesto, los skills, los scripts y las herramientas por ruta relativa y SHA-256.
+Si difieren dentro de la misma versión, el evaluador indica los archivos afectados
+y detiene la ejecución. Registra
 precisión y exhaustividad por ruta y escribe resultados JSON y trazas por caso,
 ignorados por Git, en `evals/results/`. Usa `--model` y `--reasoning-effort`
 para que la comparación sea explícita, y mantén fijos casos, fixtures, modelo y

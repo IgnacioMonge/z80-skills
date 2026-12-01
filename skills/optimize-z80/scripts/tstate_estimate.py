@@ -167,6 +167,7 @@ def estimate_ld(dst, src):
     return 7
 
 def estimate(op, args):
+    args = re.sub(r"\s*([(),])\s*", r"\1", args.lower()).strip()
     dst, src = split_args(args)
     if op == "ld":
         return estimate_ld(dst, src)
