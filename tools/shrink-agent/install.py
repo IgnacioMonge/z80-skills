@@ -91,15 +91,20 @@ def ask_credentials(current: dict[str, str]) -> dict[str, str]:
     if not key:
         sys.exit("An API key is required.")
     ws = current.get("ANTHROPIC_WORKSPACE_ID", "")
-    hint = f" [Enter keeps {ws}]" if ws else " [Enter to skip]"
-    ws = input(f"Workspace ID, only if the key is not scoped to one (wrkspc_...){hint}: ").strip() or ws
+    hint = f" [Enter keeps {ws}; '-' clears]" if ws else " [Enter to skip]"
+    raw_ws = input(f"Workspace ID, only if the key is not scoped to one (wrkspc_...){hint}: ").strip()
+    if raw_ws == "-":
+        ws = ""
+    elif raw_ws:
+        ws = raw_ws
     return {"ANTHROPIC_API_KEY": key, "ANTHROPIC_WORKSPACE_ID": ws}
 
 
 def verify(py: Path, env_path: Path) -> bool:
     """One free Models API call through the tool's own key loader; the key never hits argv."""
     result = subprocess.run([str(py), "-c", VERIFY, str(HERE), str(env_path)], capture_output=True, text=True)
-    text = result.stdout.strip() or result.stderr.strip().splitlines()[-1]
+    lines = (result.stdout.strip() or result.stderr.strip()).splitlines()
+    text = lines[-1] if lines else f"verification failed (exit {result.returncode})"
     print(text)
     if result.returncode != 0 and "workspace" in text.lower():
         print("Fix: run this again and enter the workspace ID (Console -> Settings -> Workspaces).")

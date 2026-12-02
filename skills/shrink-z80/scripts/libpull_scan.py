@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from scan_common import C_EXTS, TEXT_EXTS, active_source_lines, map_symbol_is_runtime, read_text_lines, rel_path, resolve_scope, resolve_target_scope, print_scope
+from scan_common import C_EXTS, TEXT_EXTS, TOP_LEVEL_FILES, active_source_lines, is_excluded, map_symbol_is_runtime, read_text_lines, rel_path, resolve_scope, resolve_target_scope, print_scope
 
 HELPER_PATTERNS = {
     "sdcc": re.compile(r"(__mul|__div|__mod|printf|sprintf|snprintf|scanf|malloc|free|strlen|strcmp|strcpy|strcat|memcpy|memset)", re.IGNORECASE),
@@ -37,16 +37,32 @@ SYMBOL_RE = re.compile(r"^(\S+)\s*=\s*\$([0-9A-Fa-f]+)\s*;")
 
 def detect_backend(target: Path) -> str:
     scope = resolve_scope(target, TEXT_EXTS)
-    parts: list[str] = []
+    build_parts: list[str] = []
+    source_parts: list[str] = []
     for path in scope.files[:200]:
         lines, skipped = read_text_lines(path)
         if not skipped:
-            parts.append("\n".join(lines)[:4000])
-    blob = "\n".join(parts).lower()
-    if "sccz80" in blob or "-compiler=sccz80" in blob:
-        return "sccz80"
-    if "sdcc" in blob or "-compiler=sdcc" in blob or "--sdcccall" in blob:
+            snippet = "\n".join(lines)[:4000]
+            if path.name in TOP_LEVEL_FILES or path.suffix.lower() in {".mk", ".sh", ".ps1", ".bat", ".cmd", ".cmake"}:
+                build_parts.append(snippet)
+            else:
+                source_parts.append(snippet)
+    build_blob = "\n".join(build_parts).lower()
+    build_sdcc = "-compiler=sdcc" in build_blob or "--sdcccall" in build_blob or "zsdcc" in build_blob
+    build_scc = "-compiler=sccz80" in build_blob
+    if build_sdcc and not build_scc:
         return "sdcc"
+    if build_scc and not build_sdcc:
+        return "sccz80"
+    if build_sdcc and build_scc:
+        return "unknown"
+    blob = "\n".join(source_parts).lower()
+    has_sdcc = "sdcc" in blob or "-compiler=sdcc" in blob or "--sdcccall" in blob
+    has_scc = "sccz80" in blob or "-compiler=sccz80" in blob
+    if has_sdcc and not has_scc:
+        return "sdcc"
+    if has_scc and not has_sdcc:
+        return "sccz80"
     return "unknown"
 
 
@@ -54,7 +70,7 @@ def map_candidates(root: Path) -> list[Path]:
     if root.is_file() and root.suffix.lower() == ".map":
         return [root]
     if root.is_dir():
-        return sorted(root.rglob("*.map"))
+        return sorted(p for p in root.rglob("*.map") if not is_excluded(p))
     return []
 
 

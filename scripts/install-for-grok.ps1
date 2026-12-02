@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   Point Grok Build at this checkout's canonical skill trees.
@@ -89,13 +89,27 @@ function Test-SamePath([string]$Left, [string]$Right) {
     return [string]::Equals($leftFull, $rightFull, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-function Remove-SkillDirSafely([string]$Path, [string]$CanonicalPath) {
+function Remove-SkillDirSafely([string]$Path, [string]$CanonicalPath, [switch]$PreserveCanonicalLinks) {
     if (-not (Test-Path -LiteralPath $Path)) { return $false }
     if (Test-SamePath $Path $CanonicalPath) {
         Write-Host "    skip canonical: $Path"
         return $false
     }
     if (Test-ReparsePoint $Path) {
+        if ($PreserveCanonicalLinks) {
+            $item = Get-Item -LiteralPath $Path -Force
+            $rawTarget = @($item.Target | Where-Object { $_ }) | Select-Object -First 1
+            if ($rawTarget) {
+                $targetPath = [string]$rawTarget
+                if ($targetPath.StartsWith('\??\')) {
+                    $targetPath = $targetPath.Substring(4)
+                }
+                if (Test-SamePath $targetPath $CanonicalPath) {
+                    Write-Host "    skip canonical link: $Path"
+                    return $false
+                }
+            }
+        }
         $code = 0
         cmd.exe /c "rmdir `"$Path`"" | Out-Null
         $code = $LASTEXITCODE
@@ -110,7 +124,7 @@ function Remove-SkillDirSafely([string]$Path, [string]$CanonicalPath) {
     return $true
 }
 
-function Remove-BundledCopies([string]$Root) {
+function Remove-BundledCopies([string]$Root, [switch]$PreserveCanonicalLinks) {
     if (-not (Test-Path -LiteralPath $Root)) { return 0 }
     if (Test-SamePath $Root $SkillsSrc) {
         throw "Refusing to delete the canonical skills directory: $SkillsSrc"
@@ -119,13 +133,13 @@ function Remove-BundledCopies([string]$Root) {
     foreach ($name in $SkillNames) {
         $copy = Join-Path $Root $name
         $canonical = Join-Path $SkillsSrc $name
-        if (Remove-SkillDirSafely -Path $copy -CanonicalPath $canonical) {
+        if (Remove-SkillDirSafely -Path $copy -CanonicalPath $canonical -PreserveCanonicalLinks:$PreserveCanonicalLinks) {
             $removed += 1
         }
     }
     $shared = Join-Path $Root "_z80-shared"
     $sharedCanonical = Join-Path $RepoRoot "scripts"
-    if (Remove-SkillDirSafely -Path $shared -CanonicalPath $sharedCanonical) {
+    if (Remove-SkillDirSafely -Path $shared -CanonicalPath $sharedCanonical -PreserveCanonicalLinks:$PreserveCanonicalLinks) {
         $removed += 1
     }
     return $removed
@@ -212,7 +226,7 @@ Write-Host "    grok copies removed: $removedGrok"
 
 if (-not $SkipClaudeCleanup) {
     Write-Step "Removing obsolete Claude copies"
-    $removedClaude = Remove-BundledCopies -Root $ClaudeSkills
+    $removedClaude = Remove-BundledCopies -Root $ClaudeSkills -PreserveCanonicalLinks
     Write-Host "    claude copies removed: $removedClaude"
 }
 

@@ -11,18 +11,23 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import EXCLUDE_DIRS  # noqa: E402
 
 LABEL = re.compile(r"^\s*([A-Za-z_.$@?][\w.$@?]*):")
+EQU_RE = re.compile(r"^\s*(?:[A-Za-z_.$@?][\w.$@?]*:?)?\s+(?:equ|defc)\b|\s*[A-Za-z_.$@?][\w.$@?]*\s*=\s*", re.I)
+LISTING_PREFIX_RE = re.compile(
+    r"^\s*(?:\d+\s+)?(?:[0-9]{4}|[0-9A-Fa-f]{4}\+?)\s+(?:[0-9A-Fa-f]{2}(?=\s|~|$)(?:\s+[0-9A-Fa-f]{2}(?=\s|~|$))*~?\s*|\s{2,})"
+)
+STRING_LIT_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
 CALL = re.compile(
     r"\b(call|jp)\s+(?:(?:z|nz|c|nc|m|p|pe|po)\s*,\s*)?"
     r"([A-Za-z_.$@?][\w.$@?]*)",
     re.I,
 )
 EXTS = {".asm", ".s", ".inc", ".lst", ".lis"}
-IGNORE_DIRS = EXCLUDE_DIRS | {".mex"}
+IGNORE_DIRS = EXCLUDE_DIRS | {".mex", "build", "dist", "obj", "out", "gen", "generated"}
 
 
 def is_ignored(p: Path, root: Path, ignore_dirs: set[str]) -> bool:
@@ -50,11 +55,18 @@ def main():
         if is_ignored(p, root, ignore_dirs) or not p.is_file() or p.suffix.lower() not in EXTS:
             continue
         current = None
-        for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
-            m = LABEL.match(line)
-            if m:
+        is_listing = p.suffix.lower() in {".lst", ".lis"}
+        for n, raw in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            code = raw.split(";", 1)[0]
+            if is_listing:
+                code = LISTING_PREFIX_RE.sub("", code, count=1)
+            if not code.strip() or EQU_RE.match(code):
+                continue
+            m = LABEL.match(code)
+            if m and not m.group(1).startswith("."):
                 current = m.group(1)
-            m = CALL.search(line.split(";", 1)[0])
+            no_strings = STRING_LIT_RE.sub('""', code)
+            m = CALL.search(no_strings)
             if m and current:
                 edges.append({"file": p.relative_to(root).as_posix(), "line": n, "from": current, "op": m.group(1).lower(), "to": m.group(2)})
     if args.json:

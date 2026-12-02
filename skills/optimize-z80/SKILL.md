@@ -87,10 +87,12 @@ reports the limitation.
 9. `references/usage-examples.md` only when the user requests examples.
 
 For hot loops/data traversal, load `references/loops-and-data.md`; for math
-hotspots, `references/arithmetic.md`. Use `references/technique-coverage.md`
-only for catalogue audits or gaps in the normal route, then load the matching
-entry. These references expand candidate discovery, not execution permissions
-or the evidence required for promotion.
+hotspots, `references/arithmetic.md` or `references/demoscene-math.md`. For
+generated tables/geometry rendering or simulation/collision bottlenecks, load
+`references/generated-rendering.md` or `references/simulation-and-collision.md`.
+Use `references/technique-coverage.md` only for catalogue audits or gaps in the
+normal route, then load the matching entry. These references expand candidate
+discovery, not execution permissions or the evidence required for promotion.
 
 For observed asset/decode, audio/buffering or sync-data costs, load only the
 matching `references/asset-representation.md`,

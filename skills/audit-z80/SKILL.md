@@ -95,7 +95,8 @@ is incomplete.
 - Change-set scope and named risks: `references/change-review.md`
 - Expert craft review and verdict: `references/craft-review.md`
 - Domain lanes for delegated analysis: `references/agent-orchestration.md`
-- External discovery: `references/external-research.md`
+- External discovery: `references/external-research.md`,
+  `references/research-method.md`
 - Promotion: `references/promotion-gate.md`
 - Reporting: `references/reporting.md`
 - Domain checks: `references/asm-abi.md`, `references/c-memory.md`,

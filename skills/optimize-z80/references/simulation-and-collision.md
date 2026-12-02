@@ -133,4 +133,4 @@ This reference supplies no full rasterizer, pathfinder or Next DMA recipe.
 Discovery sources: [entity pools/input/ticks](https://github.com/oisee/antique-toy/blob/7313ecfaab710d1a105b7bff3be19aaf04dc5935/chapters/ch18-gameloop/draft.md#L353-L765)
 and [collision/physics/AI](https://github.com/oisee/antique-toy/blob/7313ecfaab710d1a105b7bff3be19aaf04dc5935/chapters/ch19-collisions/draft.md#L13-L956).
 Their implementations and timings are not adopted; see the
-[source assessment](../../audit-z80/references/antique-toy-review.md).
+[source assessment](antique-toy-review.md).

@@ -57,6 +57,28 @@ class MapHotspotsTest(unittest.TestCase):
         self.assertEqual(payload["top"][0]["size_est"], 9216)
         self.assertTrue(any("approximate" in warning for warning in payload["warnings"]))
 
+    def test_public_precedes_local_parses_sdcc_noi_and_warns_missing_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mixed.map"
+            path.write_text(
+                "local_alias = $8000 ; addr, local, , mod, code_user,\n"
+                "_public_fn = $8000 ; addr, public, , mod, code_user,\n"
+                "_last_fn = $8040 ; addr, public, , mod, code_user,\n",
+                encoding="utf-8",
+            )
+            payload = json.loads(subprocess.check_output(
+                [sys.executable, str(MODULE), str(path), "--json"], text=True,
+            ))
+            self.assertEqual(payload["top"][0]["name"], "_public_fn")
+            self.assertTrue(any("without section tail" in w for w in payload["warnings"]))
+            noi = Path(tmp) / "game.noi"
+            noi.write_text("DEF _fn1 0x8000\nDEF _fn2 0x8100\n", encoding="utf-8")
+            noi_payload = json.loads(subprocess.check_output(
+                [sys.executable, str(MODULE), str(noi), "--json"], text=True,
+            ))
+            self.assertEqual(noi_payload["top"][0]["name"], "_fn1")
+            self.assertEqual(noi_payload["top"][0]["size_est"], 256)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,4 +164,4 @@ Discovery sources at the reviewed revision: [sampling/code generation](https://g
 [gather/symmetry](https://github.com/oisee/antique-toy/blob/7313ecfaab710d1a105b7bff3be19aaf04dc5935/chapters/ch09-tunnels/draft.md#L78-L145),
 and [RET worklists](https://github.com/oisee/antique-toy/blob/7313ecfaab710d1a105b7bff3be19aaf04dc5935/chapters/ch03-demoscene-toolbox/draft.md#L361-L423).
 These inspire original guidance, not copied implementations or accepted upstream
-timings; read the [source assessment](../../audit-z80/references/antique-toy-review.md).
+timings; read the [source assessment](antique-toy-review.md).

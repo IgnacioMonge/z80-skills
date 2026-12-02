@@ -50,6 +50,13 @@ class BincompareTest(unittest.TestCase):
             )
         self.assertEqual(out, "before.bin: 3\nafter.bin: 1 (-2)\n")
 
+    def test_ignores_booleans_and_flattens_lists(self):
+        out = self.compare_json(
+            {"ok": False, "items": [10, True, {"sz": 5}]},
+            {"ok": True, "items": [8, False, {"sz": 7}]},
+        )
+        self.assertEqual(out, "items[0]: 10 -> 8 (-2)\nitems[2].sz: 5 -> 7 (+2)\n")
+
 
 if __name__ == "__main__":
     unittest.main()

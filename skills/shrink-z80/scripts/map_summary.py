@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from scan_common import fmt_hex, load_symbol_table
+from scan_common import fmt_hex, is_excluded, load_symbol_table
 
 IMPORTANT = [
     "__CODE_head",
@@ -57,7 +57,7 @@ ZONE_PAGED_SLOT = (0xC000, 0x10000, "paged_slot_or_high_ram")
 def map_candidates(path: Path) -> list[Path]:
     if path.is_file():
         return [path] if path.suffix.lower() == ".map" else []
-    return sorted(path.rglob("*.map"))
+    return sorted(p for p in path.rglob("*.map") if not is_excluded(p))
 
 
 def section_tail(symbols: dict[str, int], name: str) -> int | None:
@@ -123,17 +123,23 @@ def span_limit(addr: int, bounds: list[tuple[str, int, int]]) -> int | None:
     return -1
 
 
-def symbol_spans(symbols: dict[str, int]) -> list[tuple[str, int, int]]:
-    ordered = sorted((addr, name) for name, addr in symbols.items())
+def symbol_spans(
+    symbols: dict[str, int],
+    runtime_symbols: dict[str, int] | None = None,
+) -> list[tuple[str, int, int]]:
+    source = runtime_symbols if runtime_symbols is not None else symbols
+    ordered = sorted((addr, name) for name, addr in source.items())
     bounds = section_bounds(symbols)
     spans: list[tuple[str, int, int]] = []
-    for idx, (addr, name) in enumerate(ordered[:-1]):
+    for idx, (addr, name) in enumerate(ordered):
         if SPAN_SENTINEL_RE.match(name):
             continue
         limit = span_limit(addr, bounds)
         if limit == -1:
             continue
-        next_addr = ordered[idx + 1][0]
+        next_addr = ordered[idx + 1][0] if idx + 1 < len(ordered) else limit
+        if next_addr is None:
+            continue
         if limit is not None and next_addr > limit:
             next_addr = limit
         size = next_addr - addr
@@ -224,6 +230,18 @@ def print_crt_drag(symbols: dict[str, int], spans: list[tuple[str, int, int]]) -
 
 
 
+def compute_stack_gap(stack_top: int | None, bss_end: int | None) -> tuple[int | None, str | None]:
+    if stack_top is None or bss_end is None:
+        return None, None
+    if stack_top == 0xFFFF:
+        return None, "unverified (BASIC SP sentinel $FFFF)"
+    if stack_top == 0x0000 and bss_end > 0:
+        gap = 0x10000 - bss_end
+        return gap, f"{gap} bytes ($10000 - {fmt_hex(bss_end)}; 64K wraparound from $0000)"
+    gap = stack_top - bss_end
+    return gap, f"{gap} bytes ({fmt_hex(stack_top)} - {fmt_hex(bss_end)})"
+
+
 def collect_target_row(map_path: Path, symbols: dict[str, int]) -> dict[str, object]:
     """One mechanical row for multi-target matrix (triage, not proof)."""
     code_head = symbols.get("__CODE_head")
@@ -239,9 +257,7 @@ def collect_target_row(map_path: Path, symbols: dict[str, int]) -> dict[str, obj
     stack_top = symbols.get("TAR__register_sp")
     if stack_top is None:
         stack_top = symbols.get("__register_sp")
-    gap = None
-    if stack_top is not None and bss_end is not None:
-        gap = stack_top - bss_end
+    gap, _ = compute_stack_gap(stack_top, bss_end)
     bankish = sum(1 for n in symbols if BANK_RE.search(n))
     named_banks = bank_sections(symbols)
     bank_payload = sum(size for _, _, _, size in named_banks)
@@ -301,6 +317,7 @@ def print_multi_map_matrix(rows: list[dict[str, object]]) -> None:
 
 def print_one(map_path: Path) -> dict[str, object]:
     symbols = load_symbol_table(map_path)[0]
+    runtime_symbols = load_symbol_table(map_path, runtime_only=True)[0]
     print(f"map: {map_path}")
     try:
         st = map_path.stat()
@@ -326,16 +343,16 @@ def print_one(map_path: Path) -> dict[str, object]:
     bss_end = symbols.get("__BSS_END_tail")
     if bss_end is None:
         bss_end = symbols.get("__BSS_tail")
-    if stack_top is not None and bss_end is not None:
-        gap = stack_top - bss_end
-        print(f"\nstack_gap: {gap} bytes ({fmt_hex(stack_top)} - {fmt_hex(bss_end)})")
+    _gap, gap_label = compute_stack_gap(stack_top, bss_end)
+    if gap_label is not None:
+        print(f"\nstack_gap: {gap_label}")
 
     print("\n[address_spans_not_exact_symbol_sizes]")
     print(
         "note: span is section-bounded when CODE/DATA/BSS markers exist, but still "
         "not a proven function/object size; use as triage only"
     )
-    spans = symbol_spans(symbols)
+    spans = symbol_spans(symbols, runtime_symbols)
     print(
         "none"
         if not spans

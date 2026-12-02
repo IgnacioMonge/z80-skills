@@ -294,7 +294,7 @@ def test_claude_call_uses_auto_choice_and_nudges_once():
     c.tokens = {}
     call = c.call("m", ["sys"], [{"role": "user", "content": "go"}], tool, 100)
     assert call.data == {"decision": "decline"} and call.tool_use_id == "tu1"
-    assert all(kw["tool_choice"] == {"type": "auto"} for kw in fake.calls)
+    assert all(kw["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True} for kw in fake.calls)
     assert len(call.history) == 3 and call.history[1]["role"] == "assistant"
     assert call.cost == pytest.approx(2 * (1000 * 4 + 100 * 20) / 1e6) and c.spent == pytest.approx(call.cost)
     assert c.tokens["m"]["input_tokens"] == 2000 and c.tokens["m"]["output_tokens"] == 200
@@ -446,3 +446,108 @@ def test_maps_glob_adds_overlay_routines_keeping_the_largest(tmp_path):
     cfg = _cfg(tmp_path, targets=[sa.Target("main", "x", "out.map"), sa.Target("ovl", files="build/*.OVL", maps="build/ovl/*/*.map")])
     rs = sa.primary_routines(cfg, {"main": sa.TargetResult(True, 0, map_path=main_map)}, tmp_path)
     assert [(r.name, r.size, r.file, r.line) for r in rs] == [("bar", 0x20, "src/a.c", 4), ("foo", 0x14, "src/a.c", 1)]
+
+
+def test_editable_glob_respects_directory_boundaries(tmp_path):
+    cfg = _cfg(tmp_path, editable=["src/*.c", "inc/**/*.h"])
+    assert sa.editable(cfg, "src/main.c")
+    assert not sa.editable(cfg, "src/drivers/uart.c")
+    assert sa.editable(cfg, "inc/a.h")
+    assert sa.editable(cfg, "inc/sub/b.h")
+
+
+def test_apply_edits_rejects_symlink_escape(tmp_path, monkeypatch):
+    wt = tmp_path / "wt"
+    outside = tmp_path / "secret.c"
+    outside.write_text("int secret = 1;\n", encoding="utf-8")
+    (wt / "src").mkdir(parents=True)
+    target = wt / "src" / "a.c"
+    target.write_text("int secret = 1;\n", encoding="utf-8")
+    cfg = _cfg(wt)
+
+    orig_resolve = Path.resolve
+
+    def fake_resolve(self, strict=False):
+        if self == target:
+            return outside
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+    _, err = sa.apply_edits(cfg, wt, [{"file": "src/a.c", "old": "1", "new": "2"}])
+    assert "escapes worktree" in err
+    assert outside.read_text(encoding="utf-8") == "int secret = 1;\n"
+
+
+def test_commit_stages_only_edited_files_and_timeout_records_testfail(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "a.c").write_text(FAKE_SRC, encoding="utf-8")
+    (proj / "build.py").write_text(FAKE_BUILD, encoding="utf-8")
+    (proj / "check.py").write_text("import time\nif 'HANG' in open('src/a.c').read(): time.sleep(5)\n", encoding="utf-8")
+    (proj / ".gitignore").write_text("out.map\n", encoding="utf-8")
+    _git(proj, "init", "-q", "-b", "main")
+    _git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    _git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    _git(proj, "config", "user.name", "t")
+    _git(proj, "config", "user.email", "t@t")
+    # Build dirt not listed in .gitignore should never be committed.
+    (proj / "build.py").write_text(
+        FAKE_BUILD + "\nPath('unignored_dirt.tmp').write_text('dirt')\n", encoding="utf-8"
+    )
+    _git(proj, "add", "build.py")
+    _git(proj, "commit", "-qm", "dirt")
+
+    cfg = tmp_path / "cfg.toml"
+    cfg.write_text(textwrap.dedent(f"""\
+        [project]
+        name = "t"
+        root = "{proj.as_posix()}"
+        editable = ["src/*.c"]
+        tests = ["{{python}} check.py"]
+        [[targets]]
+        name = "t1"
+        build = "{{python}} build.py"
+        map = "out.map"
+        [agent]
+        max_rounds = 1
+        min_routine_size = 1
+        build_timeout = 1
+        knowledge = []
+    """), encoding="utf-8")
+    big_old = "return 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12;"
+    mid_old = "return 100 + 200 + 300 + 400 + 500;"
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps({
+        "proposals": [
+            {"analysis": "hang", "decision": "edit", "edits": [{"file": "src/a.c", "old": big_old, "new": "/* HANG */ return 78;"}]},
+            {"analysis": "ok", "decision": "edit", "summary": "fold mid", "edits": [{"file": "src/a.c", "old": mid_old, "new": "return 1500;"}]},
+        ],
+        "verdicts": [{"analysis": "ok", "verdict": "EQUIVALENT"}],
+    }), encoding="utf-8")
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    runs = tmp_path / "runs"
+    rc = sa.main(["--config", str(cfg), "--iterations", "2", "--mock-script", str(script), "--runs-dir", str(runs)])
+    assert rc == 0
+    branch = subprocess.run(["git", "branch", "--list", "shrink/auto-*"], cwd=proj, capture_output=True, text=True).stdout.split()[0]
+    committed = subprocess.run(["git", "show", "--name-only", "--format=", branch], cwd=proj, capture_output=True, text=True).stdout.splitlines()
+    assert committed == ["src/a.c"]
+    assert "TESTFAIL" in next(runs.glob("t-*/shrink.log")).read_text(encoding="utf-8")
+
+
+def test_claude_call_checks_price_before_api_call():
+    from llm import Claude
+
+    fake = _FakeMessages([_reply([_Block(type="tool_use", name="t", id="1", input={})])])
+    c = Claude.__new__(Claude)
+    c._anthropic, c.client, c.prices, c.spent, c.tokens = None, SimpleNamespace(messages=fake), {"known": (1, 1, 1, 1)}, 0.0, {}
+    with pytest.raises(ApiFatal, match="no price"):
+        c.call("unknown-model", ["sys"], [{"role": "user", "content": "hi"}], {"name": "t", "input_schema": {}}, 10)
+    assert fake.calls == []
+
+
+def test_static_homonyms_in_different_files_have_independent_attempts(tmp_path):
+    cfg = _cfg(tmp_path, editable=["src/*.c", "other/*.c"])
+    r1 = mapfile.Routine("helper", "_helper", 0x6000, 32, "code", "src/a.c", 1, "c")
+    r2 = mapfile.Routine("helper", "_helper", 0x6020, 32, "code", "other/b.c", 1, "c")
+    attempts = {(r1.file, r1.name): 1}
+    assert sa.candidate_queue(cfg, [r1, r2], attempts, []) == [r2]

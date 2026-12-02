@@ -17,9 +17,9 @@ from scan_common import (
 PATTERNS = {
     "build_flags": [
         r"\bzcc\b", r"\bzsdcc\b", r"\bsdcc\b", r"\bsccz80\b", r"-compiler=sdcc", r"-compiler=sccz80",
-        r"-clib=sdcc_iy", r"-startup=\d+", r"--sdcccall\s*\d+", r"--reserve-regs-iy",
+        r"-clib=[A-Za-z0-9_]+", r"-startup=\d+", r"--sdcccall[=\s]*\d+", r"--reserve-regs-iy",
         r"--max-allocs-per-node", r"--peep-asm", r"--list\b", r"--fomit-frame-pointer",
-        r"--opt-code-size", r"-SO\d", r"-zorg=\d+", r"custom-copt-rules",
+        r"--opt-code-size", r"-SO\d", r"-zorg=(?:0x|\$)?[0-9A-Fa-f]+", r"custom-copt-rules",
     ],
     "artifacts_and_rules": [
         r"\.map\b", r"\.lst\b", r"\.lis\b", r"\.sym\b", r"\.opt\b", r"\.rul\b",

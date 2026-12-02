@@ -155,5 +155,5 @@ Their fixed ratios, entropy rankings and inverse-cost claims are not evidence.
 [ZX0's primary README](https://github.com/einar-saukas/ZX0/blob/ecde3a2ae05061fe06469ed46df81a33b7de7d86/README.md)
 corroborates format-version, decoder-variant, overlap-margin and dictionary
 contracts. Obtain implementations and licenses from their primary projects.
-See the [source assessment](../../audit-z80/references/antique-toy-review.md)
+See the [source assessment](antique-toy-review.md)
 for errors, observed checks and remaining limits; no upstream code is imported.

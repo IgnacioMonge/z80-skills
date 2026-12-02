@@ -1,7 +1,8 @@
 # Portable Agent Roles
 
 On Codex, use only Codex's documented built-in agent types. Other hosts follow
-[Other hosts](#other-hosts-claude-code). Role behavior comes from the
+[Claude Code](#other-hosts-claude-code) and [Gemini / Antigravity](#other-hosts-gemini--antigravity).
+Role behavior comes from the
 self-contained task capsule, not from custom profiles installed outside this
 plugin.
 
@@ -27,15 +28,17 @@ availability from this table or transfer Codex model IDs to another host.
 
 | Assignment | Preferred model | Initial reasoning effort |
 | --- | --- | --- |
-| Narrow lookup, mechanical edit, or execution of predefined checks with supplied expected results and acceptance rules | `gpt-6.1-sol` | `max` |
+| Narrow lookup, mechanical edit, or execution of predefined checks with supplied expected results and acceptance rules | `gpt-6.1-sol` | `medium` |
 | Cohesive coding, debugging, code review, or designing checks and judging evidence sufficiency | `gpt-6.1-sol` | `high` |
 | General analysis, research synthesis, documentation, or mixed non-coding work | `gpt-6.1-sol` | `high` |
 | Difficult causal reasoning, conflicting evidence, or high-risk contract analysis | `gpt-6.1-sol` | `xhigh` |
 
-Use the table's initial effort for each assignment. Reserve `max` for the
-narrow mechanical assignments listed above; do not set Sol to `max` merely because a
-delegate or workflow is Heavy. Other effort levels require explicit user choice
-or task-specific evidence, and must be supported by the selected model.
+Use the table's initial effort for each assignment: `medium` for narrow
+mechanical assignments, `high` for cohesive coding/review/analysis, and
+`xhigh` for difficult causal or high-risk contract analysis. Do not raise Sol's
+effort merely because a delegate or workflow is Heavy. Other effort levels
+require explicit user choice or task-specific evidence, and must be supported
+by the selected model.
 The Astra opt-in below is an additional restriction, not an automatic escalation.
 
 ### Explicit Astra Medium opt-in

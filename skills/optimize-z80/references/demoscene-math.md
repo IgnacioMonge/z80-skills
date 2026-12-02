@@ -4,7 +4,7 @@ Load for repeated small-domain arithmetic, table storage, display counters or
 procedural data when the normal [arithmetic choices](arithmetic.md) leave a
 material gap. These are MEDIUM candidates; flags, ABI, overflow and target
 contracts still apply. No project byte or speed win is established here.
-The [source assessment](../../audit-z80/references/antique-toy-review.md)
+The [source assessment](antique-toy-review.md)
 records provenance and rejected claims; use its pinned source as discovery,
 not a library of verified routines.
 
@@ -225,7 +225,7 @@ print("LFSR taps: six 16-bit maximal values; $2D also 8-bit maximal")
 
 The model checks the listed values; the exclusion of the other 249 bytes is
 review evidence, not repeated here. External generators checked or reported
-in the [corpora review](../../audit-z80/references/z80-routine-corpora-review.md#prng-candidates)
+in the [corpora review](z80-routine-corpora-review.md#prng-candidates)
 include a 16-bit xorshift and 32-bit-state xorshift and CMWC generators.
 Their periods, costs and license terms differ; the review records which
 figures were reproduced.

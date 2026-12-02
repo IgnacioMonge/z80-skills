@@ -23,7 +23,7 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import (  # noqa: E402
     ASM_MNEMONICS,
@@ -96,7 +96,11 @@ COND_DIRECTIVES_CLOSE = {"endif", "#endif"}
 PUBLIC_DIRECTIVES = {"public", "global", "xdef"}
 DIRECTIVE_WORDS = {"if", "ifdef", "ifndef", "else", "elif", "endif", "macro", "endm", "rept", "endr", "section", "org", "align"}
 NUMBER_RE = re.compile(r"^(?:\$[0-9a-f]+|#[0-9a-f]+|0x[0-9a-f]+|[0-9][0-9a-f]*h|%[01]+|[01]+b|\d+)$", re.IGNORECASE)
-ASM_IDENT_RE = re.compile(r"(?<![\w$#%.'])([A-Za-z_][\w.]*)")
+ASM_IDENT_RE = re.compile(r"(?<![\w$#%'])(\.?[A-Za-z_][\w.]*)")
+LITERAL_TOKEN_RE = re.compile(r"\$[0-9a-f]+|#[0-9a-f]+|0x[0-9a-f]+|\b[0-9][0-9a-f]*h\b|%[01]+", re.IGNORECASE)
+REG_TOKEN_RE = re.compile(
+    r"(?<![\w$#.])(af'|af|bc|de|hl|ix|iy|sp|ixh|ixl|iyh|iyl|xh|xl|yh|yl|hx|lx|hy|ly|[abcdehl])(?![\w$#.])"
+)
 ZSET_FROM_A_ROT = {"rl", "rr", "rlc", "rrc", "sla", "sra", "srl", "sll", "sli"}
 
 STOP_WORDS = {
@@ -405,11 +409,18 @@ class CFile:
                 self.opaque.extend(t for t in TOKEN_RE.findall(code) if tok_kind(t) == "id")
                 in_pp = stripped.endswith("\\")
                 continue
-            if stripped.startswith("__asm") and "__endasm" not in stripped and "(" not in stripped:
+            if re.search(r"\b__asm\b(?!\s*\()", stripped) and "__endasm" not in stripped:
                 in_asm = True
                 self.tokens.append(("__asm", lineno))
+                after = re.split(r"\b__asm\b", code, maxsplit=1)[1].strip()
+                if after:
+                    self.asm_lines.add(lineno)
                 continue
-            if in_asm and stripped.startswith("__endasm"):
+            if re.search(r"\b__asm\b", stripped) and "__endasm" in stripped:
+                self.tokens.append(("__asm", lineno))
+                self.asm_lines.add(lineno)
+                continue
+            if in_asm and re.search(r"\b__endasm\b", stripped):
                 in_asm = False
                 self.tokens.extend((t, lineno) for t in TOKEN_RE.findall(code))
                 continue
@@ -614,12 +625,16 @@ def split_operands(text: str) -> list[str]:
 
 def split_statements(code: str) -> list[str]:
     """sjasmplus and z80asm put several statements on one line separated by ':'."""
-    parts, buf, quote, depth = [], [], "", 0
-    for ch in code:
+    parts, buf, quote = [], [], ""
+    depth = 0
+    for idx, ch in enumerate(code):
         if quote:
             quote = "" if ch == quote else quote
-        elif ch in "\"'":
+        elif ch == "\"":
             quote = ch
+        elif ch == "'" and not code[max(0, idx - 2):idx].lower().endswith("af"):
+            if code[idx + 2:idx + 3] == "'":
+                quote = ch
         elif ch in "([":
             depth += 1
         elif ch in ")]":
@@ -668,6 +683,8 @@ def parse_asm(lines: list[str]) -> list[AsmLine]:
                     dead.pop()
             elif directive in {"else", "#else"} and dead:
                 dead[-1] = False
+            elif directive in {"elif", "#elif"} and dead:
+                dead[-1] = second in {"0", "false"}
             elif any(dead):
                 out.append(AsmLine(lineno, None, None, [], [], comment.strip(), "dead", line_depth, in_macro, stmt))
                 continue
@@ -697,6 +714,14 @@ def overlapping(reg: str) -> set[str]:
     return {reg} | HALVES.get(reg, set()) | {pair for pair, halves in HALVES.items() if reg in halves}
 
 
+def _regs_in(op: str) -> set[str]:
+    cleaned = LITERAL_TOKEN_RE.sub(" ", op)
+    regs = set(REG_TOKEN_RE.findall(cleaned))
+    if op in {"i", "r"}:
+        regs.add(op)
+    return regs
+
+
 def asm_reads(mn: str, ops: list[str]) -> set[str] | None:
     """Registers read; None when the instruction reads implicitly (block ops, exchanges)."""
     if mn in {"ex", "exx", "ldir", "lddr", "ldi", "ldd", "cpir", "cpdr", "cpi", "cpd",
@@ -704,10 +729,12 @@ def asm_reads(mn: str, ops: list[str]) -> set[str] | None:
               "call", "ret", "reti", "retn", "jp", "jr", "halt"}:
         return None
     srcs = ops[1:] if mn in {"ld", "pop", "in"} and ops and reg_of(ops[0]) else ops
-    regs = {tok for op in srcs for tok in re.findall(r"[a-z]+'?", op) if tok in REG8 or tok in REG16}
+    regs = {tok for op in srcs for tok in _regs_in(op)}
     if mn in {"add", "adc", "sub", "sbc", "and", "or", "xor", "cp", "neg", "cpl", "daa",
               "rla", "rra", "rlca", "rrca", "rld", "rrd"} and not (ops and ops[0] in REG16):
         regs.add("a")
+    if mn in {"rld", "rrd"}:
+        regs.add("hl")
     if (mn == "out" and ops and ops[0] == "(c)") or (mn == "in" and ops[-1:] == ["(c)"]):
         regs.add("bc")
     if mn == "in" and ops[-1:] != ["(c)"]:
@@ -717,7 +744,7 @@ def asm_reads(mn: str, ops: list[str]) -> set[str] | None:
 
 def asm_writes(mn: str, ops: list[str]) -> set[str] | None:
     """Registers written; None when the effect is not a simple local write."""
-    if any("sp" in re.findall(r"[a-z']+", op) for op in ops):
+    if any("sp" in _regs_in(op) for op in ops):
         return None
     if mn == "ld":
         if len(ops) != 2 or ops[0] in {"i", "r"}:
@@ -759,7 +786,7 @@ def branch_symbol(line: AsmLine) -> str | None:
     if line.mn not in {"call", "jp", "jr", "djnz"} or not line.raw_ops:
         return None
     target = line.raw_ops[-1].strip()
-    return target if re.fullmatch(r"[A-Za-z_][\w.]*", target) else None
+    return target if re.fullmatch(r"\.?[A-Za-z_][\w.]*", target) else None
 
 
 def operand_symbols(ops: list[str]) -> list[str]:
@@ -999,6 +1026,7 @@ def resolve(name: str, caller: CFunc, by_name: dict[str, list[CFunc]], groups: d
 def asm_detectors(afiles: list[AsmFile], index: AsmIndex, routines: list[Routine]) -> list[Lead]:
     leads: list[Lead] = []
     spans: dict[str, Routine] = {r.name: r for r in routines}
+    afile_by_path = {a.path: a for a in afiles}
     for afile in afiles:
         lines = afile.lines
         returns = set()
@@ -1030,7 +1058,7 @@ def asm_detectors(afiles: list[AsmFile], index: AsmIndex, routines: list[Routine
                 leads.append(Lead("asm-jump-to-ret", afile.path, line.no, raw,
                                   f"`{target}` only returns: `ret{' ' + cond if cond else ''}` saves {saved}", here))
     for routine in routines:
-        leads.extend(routine_leads(routine, index, spans))
+        leads.extend(routine_leads(routine, index, spans, afile_by_path.get(routine.path)))
     return leads
 
 
@@ -1091,7 +1119,25 @@ def reads_on_entry(lines: list[AsmLine], reg: str) -> bool:
     return False
 
 
-def routine_leads(routine: Routine, index: AsmIndex, spans: dict[str, Routine]) -> list[Lead]:
+def _norm_imm_value(raw: str) -> str:
+    s = raw.strip().lower()
+    try:
+        if s.startswith(("$", "#")):
+            return str(int(s[1:], 16))
+        if s.startswith("0x"):
+            return str(int(s[2:], 16))
+        if s.startswith("%"):
+            return str(int(s[1:], 2))
+        if s.endswith("h") and s[:-1] and all(c in "0123456789abcdef" for c in s[:-1]):
+            return str(int(s[:-1], 16))
+        if re.fullmatch(r"[+-]?\d+", s):
+            return str(int(s, 10))
+    except ValueError:
+        pass
+    return s
+
+
+def routine_leads(routine: Routine, index: AsmIndex, spans: dict[str, Routine], afile: AsmFile | None = None) -> list[Lead]:
     leads: list[Lead] = []
     name = routine.name
     lines = routine.lines
@@ -1101,8 +1147,15 @@ def routine_leads(routine: Routine, index: AsmIndex, spans: dict[str, Routine]) 
         if first is not None:
             head = lines[first]
             target = branch_symbol(head)
-            after = next_instr(lines, first, cross_labels=True)
-            vector = after is not None and lines[after].mn in {"jp", "jr"} and len(lines[after].ops) == 1
+            vector = False
+            if afile is not None:
+                for pos, aline in enumerate(afile.lines):
+                    if aline is head:
+                        vector = in_vector(afile.lines, pos)
+                        break
+            if not vector:
+                after = next_instr(lines, first, cross_labels=True)
+                vector = after is not None and lines[after].mn in {"jp", "jr"} and len(lines[after].ops) == 1
             if head.mn in {"jp", "jr"} and len(head.ops) == 1 and target and target != name and not vector:
                 leads.append(Lead("asm-forwarder", routine.path, head.no, f"{name}: {head.mn} {target}",
                                   f"alias `{name}` to `{target}` (z88dk `defc`, sjasmplus `EQU`): 0 bytes", [(routine.path, routine.start, head.no)]))
@@ -1119,16 +1172,16 @@ def routine_leads(routine: Routine, index: AsmIndex, spans: dict[str, Routine]) 
              if not (s[0].path == routine.path and routine.start <= s[0].lines[s[1]].no <= routine.end)]
     if len(sites) < 2:
         return leads
-    loads: list[dict[str, str]] = []
-    for afile, pos in sites:
-        found: dict[str, str] = {}
+    loads: list[dict[str, tuple[str, str]]] = []
+    for site_afile, pos in sites:
+        found: dict[str, tuple[str, str]] = {}
         touched: set[str] = set()
         idx, steps = pos, 0
         while steps < 4:
-            prev = prev_instr(afile.lines, idx)
+            prev = prev_instr(site_afile.lines, idx)
             if prev is None:
                 break
-            line = afile.lines[prev]
+            line = site_afile.lines[prev]
             effect = asm_writes(line.mn, line.ops)
             reads = asm_reads(line.mn, line.ops)
             if effect is None or reads is None:
@@ -1137,14 +1190,15 @@ def routine_leads(routine: Routine, index: AsmIndex, spans: dict[str, Routine]) 
                 reg = line.ops[0]
                 # a load the caller itself reads or overwrites before the call is not an argument
                 if not overlapping(reg) & touched and reg not in found:
-                    found[reg] = line.raw_ops[1].strip()
+                    raw_val = line.raw_ops[1].strip()
+                    found[reg] = (_norm_imm_value(raw_val), raw_val)
             touched |= expand(effect | reads)
             idx, steps = prev, steps + 1
         loads.append(found)
     for reg in sorted(loads[0]):
-        values = {load.get(reg) for load in loads}
-        if len(values) == 1 and None not in values and reads_on_entry(lines, reg):
-            value = values.pop()
+        norm_values = {load[reg][0] if reg in load else None for load in loads}
+        if len(norm_values) == 1 and None not in norm_values and reads_on_entry(lines, reg):
+            value = loads[0][reg][1]
             size = 4 if reg in {"ix", "iy"} else 3 if reg in REG16 or reg not in {"a", "b", "c", "d", "e", "h", "l"} else 2
             leads.append(Lead("asm-constant-register-arg", routine.path, routine.start, f"{name}({reg})",
                               f"all {len(sites)} entry sites load {reg}={value}: load once inside, about {size * (len(sites) - 1)} bytes",
@@ -1493,6 +1547,10 @@ def map_costs(map_paths: list[Path], funcs: list[CFunc], base: Path, variants: s
                     if dep not in sources:
                         sources.add(dep)
                         todo.append(dep)
+        for extra in base.rglob("*"):
+            if extra.is_file() and (extra.suffix.lower() in {".asm", ".inc", ".rul", ".opt"} or extra.name in {"Makefile", "makefile", "GNUmakefile"}):
+                if not any(part in {".git", "build", "dist", "out", "obj", ".venv", "venv"} for part in extra.relative_to(base).parts):
+                    sources.add(extra)
         newest = max(sources, key=lambda path: path.stat().st_mtime)
         stale = map_path.stat().st_mtime < newest.stat().st_mtime
         state = f"STALE (older than {rel_path(newest, base)}): NEEDS BUILD" if stale else "fresh"
@@ -1534,7 +1592,7 @@ WHOLE_FILE: set[int] = set()  # identity sentinel: an untracked file counts as c
 
 def changed_lines(root: Path, rev: str) -> tuple[dict[Path, set[int]], set[str]] | None:
     top = git(root, "rev-parse", "--show-toplevel")
-    diff = git(root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-prefix", rev, "--")
+    diff = git(root, "-c", "core.quotepath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-prefix", rev, "--")
     if top is None or diff is None:
         return None
     top_path = Path(top.strip()).resolve()
@@ -1542,24 +1600,30 @@ def changed_lines(root: Path, rev: str) -> tuple[dict[Path, set[int]], set[str]]
     deleted: set[str] = set()
     current: Path | None = None
     suffix = ""
+    in_del_block = False
     for line in diff.splitlines():
         if line.startswith("-") and not line.startswith("---"):
             # identifiers in deleted code, not in deleted comments
-            code = strip_c_comments(line[1:], False)[0] if suffix in CRAFT_C_EXTS else split_comment(line[1:])[0]
+            if suffix in CRAFT_C_EXTS:
+                code, in_del_block = strip_c_comments(line[1:], in_del_block)
+            else:
+                code = split_comment(line[1:])[0]
             deleted.update(re.findall(r"[A-Za-z_]\w*", code))
         elif line.startswith("--- "):
-            suffix = Path(line[4:]).suffix.lower()
+            in_del_block = False
+            suffix = Path(line[4:].strip('"')).suffix.lower()
         elif line.startswith("+++ "):
-            name = line[4:]
+            name = line[4:].strip('"')
             current = None if name == "/dev/null" else (top_path / name).resolve()
         elif line.startswith("@@") and current is not None:
+            in_del_block = False
             match = re.search(r"\+(\d+)(?:,(\d+))?", line)
             if match:
                 start, count = int(match.group(1)), int(match.group(2) or 1)
                 changed[current].update(range(start, start + count) if count else {max(start, 1)})
-    untracked = git(root, "ls-files", "--others", "--exclude-standard", "--full-name") or ""
+    untracked = git(root, "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", "--full-name") or ""
     for name in untracked.splitlines():
-        changed[(top_path / name).resolve()] = WHOLE_FILE
+        changed[(top_path / name.strip('"')).resolve()] = WHOLE_FILE
     return changed, deleted
 
 
@@ -1684,10 +1748,11 @@ def main() -> int:
         afile = asm_by_path.get(func.path) if func.has_asm else None
         if afile is None or func.path.suffix.lower() not in CRAFT_C_EXTS:
             continue
-        body = [line for line in afile.lines[func.line - 1:func.end] if line.mn or line.label]
+        inline_lines = [line for line in afile.lines if func.line <= line.no <= func.end]
+        body = [line for line in inline_lines if line.mn or line.label]
         if body:
             index.public.add("_" + func.name)
-            routines.append(Routine("_" + func.name, func.path, body[0].no, body[-1].no, afile.lines[func.line - 1:func.end]))
+            routines.append(Routine("_" + func.name, func.path, body[0].no, body[-1].no, inline_lines))
 
     generated = {path for path in files if is_declared_generated_source(path)}
 
@@ -1705,7 +1770,7 @@ def main() -> int:
         instrs = [line for line in routine.lines if line.mn]
         asm_units.append((routine.name, routine.path, [norm_asm(line) for line in instrs], [line.no for line in instrs]))
     leads += clone_families(asm_units, "asm-clone-family", 4, 8, "instructions", context)
-    comments, comment_total = comment_leads(cfiles, afiles)
+    comments, comment_total = comment_leads([c for c in cfiles if own(c.path)], [a for a in afiles if own(a.path)])
     leads += comments
     variants = {(cfile.path, name) for cfile in cfiles for name in cfile.inactive}
     cost_leads, map_notes = map_costs([Path(m).resolve() for m in args.map], funcs, context, variants, cfiles)
@@ -1723,7 +1788,8 @@ def main() -> int:
     base = context
     print(f"context: {context}")
     print("targets: " + ", ".join(rel_path(t, base) or "." for t in targets))
-    print(f"files: c={len(cfiles)} asm={len(afiles)}")
+    standalone_afiles = [a for a in afiles if a.path.suffix.lower() not in CRAFT_C_EXTS]
+    print(f"files: c={len(cfiles)} asm={len(standalone_afiles)}")
     print(f"mode: changed-from {args.changed_from} ({sum(len(v) for v in changed.values() if len(v) < 1_000_000)} changed lines, {len(changed)} files)" if changed is not None else "mode: full")
     for note in map_notes:
         print(note)
@@ -1769,10 +1835,10 @@ def main() -> int:
         extra = f" commits={commits} fixes={fixes}" if args.churn else ""
         print(f"  {rel_path(path, base)}: score={score:.0f} leads={counts[path]} weight={weight} code_lines={lines} weight_per_100={100 * weight / lines:.1f}{extra}")
 
-    reported = [f for f in funcs if in_targets(f.path, targets)]
-    target_routines = [r for r in routines if in_targets(r.path, targets)]
-    c_lines = sum(cfile.code_lines for cfile in cfiles if in_targets(cfile.path, targets))
-    asm_lines = sum(afile.instr_lines for afile in afiles if in_targets(afile.path, targets))
+    reported = [f for f in funcs if own(f.path)]
+    target_routines = [r for r in routines if own(r.path)]
+    c_lines = sum(cfile.code_lines for cfile in cfiles if own(cfile.path))
+    asm_lines = sum(afile.instr_lines for afile in afiles if own(afile.path))
     groups: Counter[str] = Counter(SECTIONS[lead.key][0] for lead in leads)
     idiom = groups["idiom"]
     print("\n[summary] count=1")

@@ -66,6 +66,7 @@ PRIORITY_TO_PROFILE = {
     "latency": "network-app",
     "ux": "network-app",
     "ram": "size",
+    "maintainability": "balanced",
 }
 PROFILES = {
     "size": {"bytes": 3, "speed": 1, "ram": 2, "ux": 1},
@@ -74,8 +75,10 @@ PROFILES = {
     "graphics-render": {"bytes": 1, "speed": 3, "ram": 1, "ux": 3, "latency": 2},
     "balanced": {"bytes": 2, "speed": 2, "ram": 2, "ux": 2, "latency": 2},
 }
-# Targets that do not commit to specific hardware.
-PORTABLE_TARGETS = {"all", "pure-z80", "unknown"}
+# Candidate targets that apply to any standard Z80 CPU, plus unspecified active targets.
+UNIVERSAL_CANDIDATE_TARGETS = {"all", "pure-z80"}
+UNSPECIFIED_ACTIVE_TARGETS = {"all", "pure-z80", "unknown"}
+TARGET_ALIASES = {"zx": "zx-spectrum"}
 PROOF_KINDS = {"measurement", "fresh-artifact", "trace", "test", "current-source"}
 
 
@@ -222,7 +225,7 @@ def schema_reject_reason(c):
             continue
         value = c[field]
         if isinstance(value, bool) or not isinstance(value, int):
-            return f"{field} must be an integer 0..5"
+            return f"{field} must be an integer"
         if field != "overlay_delta" and value < 0:
             return f"{field} must be >= 0"
     try:
@@ -318,8 +321,8 @@ def target_gates_reject_reason(c, target_gates):
                 c["evidence_gate"] = (
                     f"demoted: missing resident_used for target {tname}"
                 )
-            elif isinstance(used, bool) or not isinstance(used, int):
-                return f"target_metrics.{tname}.resident_used must be an integer"
+            elif isinstance(used, bool) or not isinstance(used, int) or used < 0:
+                return f"target_metrics.{tname}.resident_used must be a non-negative integer"
             elif used > ceiling:
                 return f"target {tname} resident_used {used} exceeds resident_ceiling {ceiling}"
         floor = gate.get("stack_gap_floor")
@@ -348,14 +351,17 @@ def policy_reject_reason(c, forbidden, target, constraints, target_gates=None):
     if hit:
         return "forbidden tags: " + ", ".join(sorted(hit))
     if target:
-        targets = set(string_list(c, "targets"))
+        norm_target = TARGET_ALIASES.get(target, target)
+        targets = {TARGET_ALIASES.get(t, t) for t in string_list(c, "targets")}
         if not targets:
             return "missing targets under active target policy"
-        if "all" in targets or target in targets:
+        if targets == {"unknown"}:
+            return f"unknown candidate targets under target={target}"
+        if targets & UNIVERSAL_CANDIDATE_TARGETS:
             return None
-        if target in PORTABLE_TARGETS and not (targets & PORTABLE_TARGETS):
+        if norm_target in UNSPECIFIED_ACTIVE_TARGETS:
             return f"hardware-specific candidate under target={target}"
-        if target not in PORTABLE_TARGETS and target not in targets:
+        if norm_target not in targets:
             return f"wrong target: needs {sorted(targets)}, active={target}"
     return None
 
@@ -376,6 +382,7 @@ def score(c, profile, forbidden, target, constraints=None, target_gates=None):
         c["policy_veto"] = reason
         return -999
     if str(c.get("lane", "SAFE")).upper() == "REJECT":
+        c["confidence"] = "REJECT"
         return -999
     conf = str(c.get("confidence", "SPECULATIVE")).upper()
     if conf == "PROVEN" and not has_current_proof(c):
@@ -417,9 +424,11 @@ def main():
     constraints = load_constraints(policy_data)
     target_gates = load_target_gates(policy_data)
     profile = resolve_profile(policy_data, args.profile)
-    data = json.loads(
-        open(args.file, encoding="utf-8").read() if args.file else sys.stdin.read()
-    )
+    try:
+        raw_text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
+        data = json.loads(raw_text)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"failed to read candidate JSON: {exc}") from exc
     if not isinstance(data, list) or any(not isinstance(c, dict) for c in data):
         raise SystemExit("candidate JSON must be a list of objects")
     for c in data:

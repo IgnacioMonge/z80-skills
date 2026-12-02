@@ -56,7 +56,7 @@ changes the other flags. N=65281 encodes as BC=0. Larger N is not detected:
 N=65282 encodes as BC=1 and runs once. Guard N=0 and N>65281, or keep the
 split counter. Check 1, 255, 256, 257, 65280 and 65281.
 Mechanism: [biased DJNZ counter](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/clever-16-bit-loops.md),
-reviewed in the [routine-corpora assessment](../../audit-z80/references/z80-routine-corpora-review.md).
+reviewed in the [routine-corpora assessment](z80-routine-corpora-review.md).
 
 ## CPI as pointer advance and BC test
 

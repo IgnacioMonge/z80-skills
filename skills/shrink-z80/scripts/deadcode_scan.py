@@ -8,13 +8,19 @@ from pathlib import Path
 
 from scan_common import ASM_EXTS, C_EXTS, SOURCE_EXTS, active_source_lines, branch_targets, read_text_lines, rel_path, resolve_target_scope, source_kind, split_label, print_scope
 
-C_FUNC_HEAD_RE = re.compile(r"^\s*(?:static\s+)?[A-Za-z_][\w\s\*]*\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:\{|$)")
-C_PROTO_RE = re.compile(r"^\s*(?:extern\s+|static\s+|inline\s+)*[A-Za-z_][\w\s\*]*\s+([A-Za-z_]\w*)\s*\([^;{}]*\)\s*;")
+C_QUALIFIER_RE = r"(?:\s+(?:__z88dk_fastcall|__z88dk_callee|__smallc|__naked|__sdcccall\s*\(\s*[01]\s*\)))*"
+C_FUNC_HEAD_RE = re.compile(
+    rf"^\s*(?:static\s+)?[A-Za-z_][\w\s\*]*\s+([A-Za-z_]\w*)\s*\([^;]*\){C_QUALIFIER_RE}\s*(?:\{{|$)"
+)
+C_PROTO_RE = re.compile(
+    rf"^\s*(?:extern\s+|static\s+|inline\s+)*[A-Za-z_][\w\s\*]*\s+([A-Za-z_]\w*)\s*\([^;{{}}]*\){C_QUALIFIER_RE}\s*;"
+)
 CALLLIKE_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 C_IDENT_RE = re.compile(r"\b([A-Za-z_]\w*)\b")
 ASM_IDENT_RE = re.compile(r"\b([A-Za-z_.$?@][\w.$?@]*)\b")
-INDIRECT_RE = re.compile(r"\b(?:jp|call)\s+\((hl|ix|iy)\)|\(\s*\*\s*\w+\s*\)\s*\(", re.IGNORECASE)
+INDIRECT_RE = re.compile(r"\bjp\s+\((hl|ix|iy)\)|\(\s*\*\s*\w+\s*\)\s*\(", re.IGNORECASE)
 PUBLIC_RE = re.compile(r"^\s*(?:public|global|xdef|export)\s+(.+)$", re.IGNORECASE)
+EXTERN_RE = re.compile(r"^\s*(?:extern|xref|\.extern)\s+(.+)$", re.IGNORECASE)
 ENTRYPOINTS = {"main", "_main", "start", "_start", "crt0", "_crt0", "init", "_init"}
 
 
@@ -99,7 +105,7 @@ def main() -> int:
         text_lines = [line for _, line in rows]
         for idx, (_lineno, line) in enumerate(rows):
             if suffix in ASM_EXTS:
-                if PUBLIC_RE.match(line):
+                if PUBLIC_RE.match(line) or EXTERN_RE.match(line):
                     continue
                 targets = set(branch_targets(line))
                 for target_name in targets:

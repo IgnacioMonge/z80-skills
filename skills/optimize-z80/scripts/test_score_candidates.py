@@ -225,6 +225,33 @@ class ScoreCandidatesTest(unittest.TestCase):
             "size",
         )
 
+    def test_pure_z80_candidates_allowed_on_concrete_targets_and_unknown_rejected(self):
+        pure = candidate(targets=["pure-z80"])
+        self.assertGreater(
+            score_candidates.score(pure, "balanced", set(), "zx-spectrum"), -999
+        )
+        unknown_cand = candidate(targets=["unknown"])
+        self.assertEqual(
+            score_candidates.score(unknown_cand, "balanced", set(), "pure-z80"), -999
+        )
+        zx_cand = candidate(targets=["zx"])
+        self.assertGreater(
+            score_candidates.score(zx_cand, "balanced", set(), "zx-spectrum"), -999
+        )
+
+    def test_negative_resident_used_is_rejected(self):
+        gates = {"zx": {"resident_ceiling": 34000}}
+        bad = candidate(target_metrics={"zx": {"resident_used": -10}})
+        self.assertEqual(
+            score_candidates.score(bad, "balanced", set(), "", {}, gates), -999
+        )
+        self.assertIn("non-negative integer", bad["policy_veto"])
+
+    def test_reject_lane_also_sets_reject_confidence(self):
+        c = candidate(lane="REJECT")
+        self.assertEqual(score_candidates.score(c, "balanced", set(), ""), -999)
+        self.assertEqual(c["confidence"], "REJECT")
+
 
 if __name__ == "__main__":
     unittest.main()

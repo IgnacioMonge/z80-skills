@@ -98,5 +98,5 @@ Their example exporters are not validated implementations. For example,
 includes a count and interpolation type, and its [curve implementation](https://github.com/rocket/rocket/blob/59be1f138c983a7b88bd94cc049db32431ed1ba2/lib/track.c#L7-L24)
 defines the interpolation semantics. Audio-log import also needs write-event
 ordering, waits and envelope retriggers, not just snapshots of final values.
-See the [source assessment](../../audit-z80/references/antique-toy-review.md)
+See the [source assessment](antique-toy-review.md)
 for observed errors and validation limits. No upstream exporter is imported.

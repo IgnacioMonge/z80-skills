@@ -81,6 +81,8 @@ class Claude:
         self.tokens: dict[str, dict[str, int]] = {}  # model -> usage field -> total, to reconcile with the Console
 
     def call(self, model: str, system: list[str], messages: list[dict], tool: dict, max_tokens: int) -> ToolCall:
+        if model not in self.prices:
+            raise ApiFatal(f"no price for model {model!r}; add it under [prices] in the config")
         system_blocks = [{"type": "text", "text": s} for s in system]
         system_blocks[-1]["cache_control"] = {"type": "ephemeral"}
         msgs, total = list(messages), 0.0
@@ -111,7 +113,7 @@ class Claude:
                 max_tokens=max_tokens,
                 system=system_blocks,
                 tools=[tool],
-                tool_choice={"type": "auto"},
+                tool_choice={"type": "auto", "disable_parallel_tool_use": True},
                 messages=messages,
             )
         except (a.AuthenticationError, a.PermissionDeniedError, a.NotFoundError) as exc:
@@ -125,3 +127,5 @@ class Claude:
                     " Workspaces), or create a key inside a workspace."
                 )
             raise ApiFatal(msg) from exc
+        except a.APIError as exc:
+            raise RuntimeError(f"transient API error ({type(exc).__name__}): {exc}") from exc

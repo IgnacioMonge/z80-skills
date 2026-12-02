@@ -12,12 +12,16 @@ profile = "auto"          # auto | 48k-game | 128k-game | network-app | text-ui-
 priority = ["size"]       # size | speed | resident-size | ram | latency | ux | maintainability | load-time
 
 [forbidden]
-undocumented = false
-smc = false
-sp_abuse = false
-interrupt_windows = false
-hardware_timing = false
-banking_changes = false
+# Omit a key to keep policy defaults (for example, `maintainability = "release"`
+# forbids `undocumented`, `smc`, `sp_abuse`, and `interrupt_windows`). Set a
+# key to `true` to forbid it explicitly, or to `false` to opt a release-forbidden
+# tag back in.
+# undocumented = false
+# smc = false
+# sp_abuse = false
+# interrupt_windows = false
+# hardware_timing = false
+# banking_changes = false
 
 [constraints]
 cpu_floor = "unknown"     # unknown | nmos-z80 | cmos-z80 | z180 | ez80
@@ -36,7 +40,7 @@ command = ""              # optional; preflight reports it, never runs it
 - Policy beats auto-detection.
 - `forbidden.* = true` means reject, not demote.
 - `target = "unknown"` or `target = "pure-z80"` disables Spectrum-only assumptions unless source/artifacts prove Spectrum.
-- `maintainability = "release"` rejects undocumented opcodes, opcode SMC, SP abuse, and long DI windows unless explicitly allowed.
+- `maintainability = "release"` rejects undocumented opcodes, opcode SMC, SP abuse, and long DI windows unless explicitly allowed (`<tag> = false` in `[forbidden]`; omitted keys stay forbidden).
 - `maintainability = "sizecoding"` allows dangerous lanes only with a validation path.
 - `overlay_size > 0` makes overlay occupancy and slot boundaries first-class metrics; candidates with `overlay_after > overlay_size` are rejected, and overlay/banking candidates without `overlay_after` are downgraded to SPECULATIVE.
 - `abi_check`, `size_check`, or `module_guards` are validation hooks, not proof by themselves.

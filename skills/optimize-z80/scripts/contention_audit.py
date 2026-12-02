@@ -13,7 +13,9 @@ Z88DK = re.compile(
     r"([A-Za-z_.$@?][\w.$@?]*)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*(.*)$"
 )
 GENERIC = re.compile(r"^\s*([A-Za-z_.$@?][\w.$@?]*)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*(.*)$")
-PLAIN = re.compile(r"^\s*\$?([0-9A-Fa-f]{4,6})\s+([A-Za-z_.$@?][\w.$@?]*)\b")
+NOI = re.compile(r"^\s*DEF\s+([A-Za-z_.$@?][\w.$@?]*)\s+(?:0x|\$)([0-9A-Fa-f]+)\b", re.I)
+SJASM = re.compile(r"^\s*([A-Za-z_.$@?][\w.$@?]*):?\s+equ\s+(?:0x|\$)([0-9A-Fa-f]+)\b", re.I)
+PLAIN = re.compile(r"^\s*(?:0x|\$)?([0-9A-Fa-f]{4,8})\s+([A-Za-z_.$@?][\w.$@?]*)\b")
 
 
 def parse_line(line: str):
@@ -28,6 +30,10 @@ def parse_line(line: str):
         module = parts[3] if len(parts) >= 4 else ""
         section = parts[4].lower() if len(parts) >= 5 else ""
         return {"name": name, "addr": int(hx, 16), "section": section, "module": module, "meta": meta}
+    m = NOI.match(line) or SJASM.match(line)
+    if m:
+        name, hx = m.groups()
+        return {"name": name, "addr": int(hx, 16), "section": "", "module": "", "meta": ""}
     m = PLAIN.match(line)
     if m:
         hx, name = m.groups()
@@ -98,6 +104,11 @@ def main():
         f"rom_or_low={counts.get('rom_or_low', 0)} printed={printed}"
     )
     print("NOTE normal memory map only; pass --page for $C000-$FFFF on banked models")
+    unknown_banked = counts.get(f"unknown_banked_{model}", 0)
+    if unknown_banked:
+        print(
+            f"WARNING {unknown_banked} symbol(s) in $C000-$FFFF have unknown contention state without --page"
+        )
     if truncated:
         print(f"TRUNCATED at --limit {args.limit}; rerun with --limit 0 for full output")
 

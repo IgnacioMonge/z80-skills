@@ -27,12 +27,12 @@ assessment, not proof that a candidate improves the current application.
 
 | Active question | Optional reference | What changed relative to the existing catalogue |
 | --- | --- | --- |
-| Repeated narrow math or stored function tables | [Demoscene math](../../optimize-z80/references/demoscene-math.md) | Exact quarter-square/index-width contracts, signed correction, quantified second differences, bounded answer spaces and display-oriented BCD. |
-| Repeated sampling or geometry/render work | [Generated rendering](../../optimize-z80/references/generated-rendering.md) | Compile sampling maps, derive dependent geometry, count generation/execution/transfer separately, and bound executable work lists and mapping ownership. |
-| Game-loop state, movement or collision | [Simulation and collision](../../optimize-z80/references/simulation-and-collision.md) | Tick/coordinate domains, pool lifecycle, signed clamps, contact/overflow rules and spatial coverage. This does not supply a complete game engine. |
-| Asset storage, loading or decode cost | [Asset representation](../../optimize-z80/references/asset-representation.md) | Reversible pretransforms, consumer layout, codec/decoder identity, overlap and resumable stream state. |
-| Audio player, burst work or prepared frames | [Audio and frame queues](../../optimize-z80/references/audio-and-frame-queues.md) | AY shared resources and write events; buffer capacity, publication, service and recovery as separate obligations. |
-| Music/effect synchronization or generated parameters | [Timeline assets](../../optimize-z80/references/timeline-assets.md) | Typed events, explicit clocks, exporter semantics, interpolation, catch-up and independent transition state. |
+| Repeated narrow math or stored function tables | [Demoscene math](demoscene-math.md) | Exact quarter-square/index-width contracts, signed correction, quantified second differences, bounded answer spaces and display-oriented BCD. |
+| Repeated sampling or geometry/render work | [Generated rendering](generated-rendering.md) | Compile sampling maps, derive dependent geometry, count generation/execution/transfer separately, and bound executable work lists and mapping ownership. |
+| Game-loop state, movement or collision | [Simulation and collision](simulation-and-collision.md) | Tick/coordinate domains, pool lifecycle, signed clamps, contact/overflow rules and spatial coverage. This does not supply a complete game engine. |
+| Asset storage, loading or decode cost | [Asset representation](asset-representation.md) | Reversible pretransforms, consumer layout, codec/decoder identity, overlap and resumable stream state. |
+| Audio player, burst work or prepared frames | [Audio and frame queues](audio-and-frame-queues.md) | AY shared resources and write events; buffer capacity, publication, service and recovery as separate obligations. |
+| Music/effect synchronization or generated parameters | [Timeline assets](timeline-assets.md) | Typed events, explicit clocks, exporter semantics, interpolation, catch-up and independent transition state. |
 
 These references extend discovery and verification guidance. None provides a
 measured speed/size win in a consumer project. Existing ABI, SMC/SP, model,
@@ -161,7 +161,7 @@ or recipe is added to this plugin from these examples.
 `packbench.py` lines 141–168 gives the 128K the 48K frame budget of 69,888 T.
 PAL 128K/+2 has 228×311 = **70,908 T/frame**; Next budgets depend on clock and
 video configuration. Its own `spectools/cli/tstate.py` has the 70,908 value.
-Use [model timing](../../optimize-z80/references/zx-spectrum-models.md), not a
+Use [model timing](zx-spectrum-models.md), not a
 constant copied from a packer comparison.
 
 The timeline at `packbench.py` lines 619–654 multiplies **compressed** bytes by
@@ -216,23 +216,6 @@ check **each process return code**, using `sjasmplus --nologo --raw=<unique.bin>
 <source>`. Assemble the demo entry points with `demo/src` as working directory.
 Keep the source checkout disposable because some sources issue `SAVEBIN` or
 `SAVESNA`. Do not infer build success from the Makefile's aggregate exit code.
-
-### Plugin Integration Checks
-
-The repository's `.venv/bin/python scripts/validate_skills.py` passes all 11
-skills. `scripts/test_workflow_integration.py` passes 21 tests and
-`scripts/test_workflow_context_efficiency.py` passes 11. A link/coverage check
-validates 116 local links/fragments, 86 pinned upstream paths/line ranges and
-the complete 39-body coverage set. Skill frontmatter, invocation YAML, plugin
-manifests and routing are unchanged; `git diff --check` passes.
-
-Three disjoint research workers were reused for the three documentation
-implementation slices. One fresh independent verifier inspected all changes,
-including the seven new references, replayed the three documented math checks
-and independently reproduced the multiply/midpoint counterexamples. No blocking
-integration finding remained. Worker model/effort was requested as
-`gpt-6.1-sol` / `high`; the spawn interface did not return model-identity
-confirmation. These process checks do not extend the target-runtime evidence.
 
 ## Transfer Policy
 

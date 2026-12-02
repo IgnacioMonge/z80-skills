@@ -95,9 +95,9 @@ preconditions, proof obligations, danger tag (`smc`, `sp_abuse`, `undocumented`,
 
 - Lane: DANGEROUS. Tag: `undocumented`. Requires explicit user opt-in.
 - IXH/IXL/IYH/IYL as four extra 8-bit registers: delete memory temporaries and
-  their 3-byte load/stores in register-starved leaf routines. Prefix costs
-  2 bytes per access — net win only against 3-4 byte memory traffic; count per
-  access, not per routine.
+  their 3-byte load/stores in register-starved leaf routines. The DD/FD prefix
+  adds 1 extra byte per instruction (2 bytes total per register move/ALU vs 3-4
+  bytes for `(nn)` or `(ix+d)` traffic); count per access, not per routine.
 - `sll` (shift left, set bit 0) where the stray 1-bit is wanted or masked free.
 - Preconditions: target CPUs pinned (genuine Z80 and Next core implement these;
   state the support matrix and any emulator the team uses); no toolchain

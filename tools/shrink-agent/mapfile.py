@@ -111,6 +111,8 @@ def routines(symbols: list[Symbol], sections: list[str]) -> list[Routine]:
                 deduped.append(e)
         entries = deduped
         tail = tails.get(f"__{section}_tail")
+        if tail is None:
+            tail = tails.get(f"__{section}_END_tail")
         for i, (sym, lang, file, line, name) in enumerate(entries):
             end = entries[i + 1][0].addr if i + 1 < len(entries) else tail
             if end is None:

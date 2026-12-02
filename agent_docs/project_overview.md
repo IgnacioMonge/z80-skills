@@ -2,7 +2,7 @@
 
 Z80 Skills is a Codex plugin bundling eight engineering specialists, BridgeZX delivery, a domain
 router and an adaptive workflow for Z80/ZX Spectrum C, assembly and mixed
-z88dk/SDCC projects. See the [skill catalog](../README.md#what-is-included).
+z88dk/SDCC projects. See the [skill catalog](../README.md#which-skill-do-i-need).
 
 Domain and effort are separate: `route-z80` selects one specialist contract;
 `workflow` selects the smallest sufficient execution level. Only the router

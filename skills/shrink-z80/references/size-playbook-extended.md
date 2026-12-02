@@ -60,7 +60,7 @@ questions. Mark `EXPERIMENTAL` where noted.
 
 When the target matrix includes Next and policy allows Z80N:
 
-- `mul de` can delete software multiply helpers (map-check libpull first).
+- `mul d,e` can delete software multiply helpers (map-check libpull first).
 - `push imm` / compact load forms can shrink init tables and prologue noise.
 - DMA / copper / layer2 blits move work out of CPU code — count **driver**
   bytes and bank setup, not only the removed CPU loop.

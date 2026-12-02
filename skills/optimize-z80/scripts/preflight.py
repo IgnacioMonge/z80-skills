@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import EXCLUDE_DIRS, HOST_ONLY_DIRS  # noqa: E402
 
@@ -89,15 +90,26 @@ def visible_files(root: Path, ignore_dirs=SOURCE_IGNORE_DIRS):
         yield p
 
 
+GENERATED_OUTPUT_DIRS = {"build", "obj", "out", "gen", "generated", "tmp", "dist"}
+
+
 def find_artifacts(root: Path):
     out = {}
     for key, globs in ARTIFACT_GLOBS.items():
         hits = []
         for g in globs:
             hits.extend(root.rglob(g))
-        out[key] = sorted(
-            {rel(p, root) for p in hits if not ignored(p, root, ARTIFACT_IGNORE_DIRS)}
-        )[:120]
+        filtered = []
+        for p in hits:
+            if ignored(p, root, ARTIFACT_IGNORE_DIRS):
+                continue
+            r = rel(p, root)
+            if key == "generated_asm":
+                parts = {part.lower() for part in Path(r).parts[:-1]}
+                if not (parts & GENERATED_OUTPUT_DIRS):
+                    continue
+            filtered.append(r)
+        out[key] = sorted(set(filtered))[:120]
     return out
 
 
@@ -131,7 +143,7 @@ def freshness(root: Path, artifacts, newest_source):
             "reason": "no source files detected",
         }
     candidates = []
-    for key in ("maps", "size_reports", "overlay_sizes", "taps", "binaries"):
+    for key in ("maps", "size_reports", "overlay_sizes", "taps", "snapshots", "binaries"):
         for r in artifacts.get(key, []):
             p = root / r
             if p.exists():
@@ -184,6 +196,17 @@ def load_policy(root: Path):
     return {"status": "inferred", "path": None, "data": {}}
 
 
+def _path_tokens(root: Path) -> tuple[set[str], set[str]]:
+    dirs: set[str] = set()
+    stems: set[str] = set()
+    for p in visible_files(root):
+        r = rel(p, root).lower()
+        parts = Path(r).parts
+        dirs.update(parts[:-1])
+        stems.update(tok for tok in re.split(r"[^a-z0-9+]+", r) if tok)
+    return dirs, stems
+
+
 def content_hints(root: Path):
     hints = set()
     hardware = set()
@@ -197,18 +220,18 @@ def content_hints(root: Path):
             t = p.read_text(errors="ignore").lower()[:200000]
         except Exception:
             continue
-        if any(x in t for x in ("out (0xfe", "out(0xfe", "out (254", "out(254", "+zx", "spectrum", "esxdos", "divmmc")):
+        if re.search(r"\bout\s*\(\s*(?:0xfe|\$fe|254)\b|\+zx\b|\bspectrum\b|\besxdos\b|\bdivmmc\b", t):
             hints.add("zx-spectrum")
-        if any(x in t for x in ("out (0xfe", "out(0xfe", "out (254", "out(254")):
+        if re.search(r"\bout\s*\(\s*(?:0xfe|\$fe|254)\b", t):
             hints.add("graphics-render")
             hardware.add("border-or-beeper")
-        if "im 2" in t or " im2" in t:
+        if re.search(r"\bim\s+2\b|\bim2\b", t):
             hints.add("interrupts")
             hardware.add("im2")
-        if "#pragma output" in t or "z88dk" in t or "+zx" in t:
+        if re.search(r"#pragma\s+output\b|\bz88dk\b|\+zx\b|\+zxn\b", t):
             hints.add("c-heavy")
             toolchain.add("z88dk")
-        if any(x in t for x in ("__z88dk_fastcall", "__smallc", "__z88dk_callee", "__sdcccall", "__naked")):
+        if re.search(r"__z88dk_fastcall|__smallc|__z88dk_callee|__sdcccall\b|__naked\b", t):
             abi.add("custom-abi")
         if "__z88dk_fastcall" in t:
             abi.add("fastcall")
@@ -218,41 +241,46 @@ def content_hints(root: Path):
             abi.add("sdcccall")
         if "__naked" in t:
             abi.add("naked")
-        if any(x in t for x in ("sdcc", "zsdcc", "--dump-i-code", "--dump-graphs", "--peep-file")):
+        if re.search(r"\b(?:sdcc|zsdcc)\b|--dump-i-code|--dump-graphs|--peep-file", t):
             toolchain.add("sdcc")
-        if any(x in t for x in ("sjasmplus", "device zxspectrum", "sldopt")):
+        if re.search(r"\bsjasmplus\b|\bdevice\s+zxspectrum|\bsldopt\b", t):
             toolchain.add("sjasmplus")
-        if "pasmo" in t:
+        if re.search(r"\bpasmo\b", t):
             toolchain.add("pasmo")
-        if any(x in t for x in ("0xfffd", "$fffd", "65533", "0xbffd", "$bffd", "49149", "ay-3-8912", "psg")):
+        if re.search(r"\b(?:0xfffd|65533|0xbffd|49149|psg)\b|\$(?:fffd|bffd)\b|\bay-3-8912\b", t):
             hardware.add("ay")
-        if any(x in t for x in ("in a,(0xfe", "in a,($fe", "in a,(254", "keyboard")):
+        if re.search(r"\bin\s+a\s*,\s*\(\s*(?:0xfe|\$fe|254)\b|\bkeyboard\b", t):
             hardware.add("keyboard")
-        if any(x in t for x in ("in a,(0xff", "in a,($ff", "floating bus")):
+        if re.search(r"\bin\s+a\s*,\s*\(\s*(?:0xff|\$ff|255)\b|\bfloating[- ]bus\b", t):
             hardware.add("floating-bus")
-        if any(x in t for x in ("org 0x8000", "org $8000", "org 32768")):
+        if re.search(r"\borg\s+(?:0x8000|\$8000|32768)\b", t):
             hints.add("asm-heavy")
-        if any(x in t for x in ("cpm", "bdos", "bios", "0x0005", "$0005")):
+        if re.search(r"\b(?:cpm|bdos|bios)\b|(?<![0-9a-f])(?:0x0005|\$0005)\b", t):
             hints.add("cpm")
-        if "msx" in t or "vdp" in t:
+        if re.search(r"\b(?:msx|vdp)\b", t):
             hints.add("msx")
-        if "amstrad" in t or "cpc" in t:
+        if re.search(r"\b(?:amstrad|cpc)\b", t):
             hints.add("cpc")
-        if any(x in t for x in ("+2a", "plus3", "+3")):
+        if re.search(r"(?<![\w+])\+(?:2a|3)\b|\bplus3\b", t):
             hardware.add("128k-family")
-        if "rc2014" in t:
+        if re.search(r"\b(?:nextreg|zxnext|specnext|\+zxn)\b", t):
+            hints.add("next")
+        if re.search(r"\brc2014\b", t):
             hints.add("rc2014")
     return hints, hardware, abi, toolchain
+
 
 def detect_target(root: Path, artifacts, hints, policy):
     declared = str(policy.get("data", {}).get("target", "") or "").strip()
     if declared and declared != "unknown":
         return {"target": declared, "source": "policy"}
-    names = "\n".join(rel(p, root).lower() for p in visible_files(root))
-    if "zx-spectrum" in hints or "spectrum" in names or artifacts.get("taps"):
+    dirs, tokens = _path_tokens(root)
+    if "zx-spectrum" in hints or "spectrum" in tokens or artifacts.get("taps"):
         return {"target": "zx-spectrum", "source": "hints"}
-    for target in ("msx", "cpc", "cpm", "rc2014", "next"):
-        if target in hints or target in names:
+    if "next" in hints or "next" in dirs or tokens & {"zxnext", "specnext", "zxn"}:
+        return {"target": "next", "source": "hints"}
+    for target in ("msx", "cpc", "cpm", "rc2014"):
+        if target in hints or target in tokens:
             return {"target": target, "source": "hints"}
     return {
         "target": declared or "unknown",
@@ -260,13 +288,29 @@ def detect_target(root: Path, artifacts, hints, policy):
     }
 
 
+RELEASE_FORBIDDEN_TAGS = {
+    "undocumented",
+    "smc",
+    "sp_abuse",
+    "interrupt_windows",
+}
+
+
 def policy_rejects(policy):
-    forbidden = (
-        policy.get("data", {}).get("forbidden", {})
-        if isinstance(policy.get("data"), dict)
-        else {}
-    )
-    return sorted(k for k, v in forbidden.items() if v is True)
+    data = policy.get("data") if isinstance(policy, dict) else {}
+    if not isinstance(data, dict):
+        return []
+    forbidden = data.get("forbidden", {})
+    if not isinstance(forbidden, dict):
+        forbidden = {}
+    rejected = {str(k).strip().lower() for k, v in forbidden.items() if v is True}
+    explicit_allowed = {str(k).strip().lower() for k, v in forbidden.items() if v is False}
+    constraints = data.get("constraints", {})
+    if isinstance(constraints, dict):
+        maint = str(constraints.get("maintainability", "") or "").strip().lower()
+        if maint == "release":
+            rejected |= (RELEASE_FORBIDDEN_TAGS - explicit_allowed)
+    return sorted(rejected)
 
 
 def detect_build_hints(root: Path, policy):
@@ -288,9 +332,9 @@ def detect_build_hints(root: Path, policy):
     }
 
 def detect_profile(root: Path, artifacts, sources, hints):
-    names = "\n".join(rel(p, root).lower() for p in visible_files(root))
+    _, tokens = _path_tokens(root)
     profile = list(hints)
-    if "spectrum" in names or "zx" in names or artifacts.get("taps"):
+    if "spectrum" in tokens or "zx" in tokens or artifacts.get("taps"):
         profile.append("zx-spectrum")
     if sources.get(".c", 0) and (sources.get(".asm", 0) or sources.get(".s", 0)):
         profile.append("mixed-c-asm")
@@ -298,11 +342,11 @@ def detect_profile(root: Path, artifacts, sources, hints):
         profile.append("c-heavy")
     elif sources.get(".asm", 0) or sources.get(".s", 0):
         profile.append("asm-heavy")
-    if "overlay" in names or artifacts.get("overlay_sizes"):
+    if "overlay" in tokens or "overlays" in tokens or artifacts.get("overlay_sizes"):
         profile.append("overlays-banking")
-    if any(k in names for k in ("uart", "mqtt", "serial", "wifi", "esp")):
+    if tokens & {"uart", "mqtt", "serial", "wifi", "esp", "esp8266", "esp32"}:
         profile.append("transport-io")
-    if any(k in names for k in ("screen", "sprite", "render", "display", "bitmap")):
+    if tokens & {"screen", "sprite", "sprites", "render", "display", "bitmap"}:
         profile.append("graphics-render")
     return sorted(set(profile)) or ["unknown"]
 
@@ -363,6 +407,10 @@ def main():
     print(
         f"policy: {data['policy']['status']} target={data['target']['target']} source={data['target']['source']}"
     )
+    if data["policy"].get("warning"):
+        print("policy warning: " + data["policy"]["warning"])
+    if data["policy"].get("error"):
+        print("policy error: " + data["policy"]["error"])
     if data["policy_rejects"]:
         print("policy rejects: " + ", ".join(data["policy_rejects"]))
     if data["guardrails"]:

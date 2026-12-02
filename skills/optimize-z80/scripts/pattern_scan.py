@@ -9,9 +9,9 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
-from scan_common import EXCLUDE_DIRS  # noqa: E402
+from scan_common import EXCLUDE_DIRS, strip_c_comments  # noqa: E402
 
 STATIC_C_FUNC = re.compile(
     r"(?m)^\s*static\s+(?!const\b)(?:[\w_]+\s+|\*|\s)+?"
@@ -19,19 +19,19 @@ STATIC_C_FUNC = re.compile(
 )
 
 PATTERNS = [
-    ("asm_tail_call", re.compile(r"\bcall\s+([\w.$@?]+)\s*(?:;[^\n]*)?\n\s*ret\b", re.I), "CHECK", "call+ret may become jp; prove stack and callee (asm-micro.md)"),
-    ("asm_block_repeat", re.compile(r"\b(ldir|otir|cpir|inir|indr|otdr)\b", re.I), "MEDIUM", "block repeat may be size-good but not speed-best"),
+    ("asm_tail_call", re.compile(r"(?m)\bcall\s+([\w.$@?]+)\s*\n\s*ret(?:\s*$)", re.I), "CHECK", "call+ret may become jp; prove stack and callee (../shrink-z80/references/asm-micro.md)"),
+    ("asm_block_repeat", re.compile(r"\b(ldir|lddr|otir|otdr|cpir|cpdr|inir|indr)\b", re.I), "MEDIUM", "block repeat may be size-good but not speed-best"),
     ("asm_block_single", re.compile(r"\b(ldi|ldd|cpi|cpd|ini|ind|outi|outd)\b", re.I), "CHECK", "single-step block op; compare setup cost versus loop alternatives"),
     ("asm_index_regs", re.compile(r"\b(?:ix|iy)(?:[+-]|\s*\+|\s*\-|\b)", re.I), "CHECK", "IX/IY access costs prefix bytes/t-states"),
     ("asm_undoc_index_halves", re.compile(r"\b(ixh|ixl|iyh|iyl)\b", re.I), "DANGEROUS", "undocumented index-half usage"),
     ("asm_shadow_regs", re.compile(r"\bexx\b|\bex\s+af\s*,\s*af'", re.I), "MEDIUM", "alternate-register usage; audit ISR ownership"),
     ("asm_sp_blit_dense", re.compile(r"(?:\bld\s+sp,|\bpush\s+(?:af|bc|de|hl)|\bpop\s+(?:af|bc|de|hl)|\bexx\b)(?:[^\n]*\n){0,12}(?:\bpush\s+(?:af|bc|de|hl)|\bpop\s+(?:af|bc|de|hl)).*(?:\n.*(?:\bpush\s+(?:af|bc|de|hl)|\bpop\s+(?:af|bc|de|hl))){2,}", re.I), "DANGEROUS", "dense SP/PUSH/POP block: possible stack blit or risk"),
     ("asm_di_ei_region", re.compile(r"\bdi\b(?:[^\n]*\n){0,40}.*\bei\b", re.I), "CHECK", "interrupt-disabled region; inspect timing/safety"),
-    ("asm_smc_marker", re.compile(r"\$\+1|\$\+2|\bld\s*\([^)]*\+1\)|\bld\s*\([^)]*\+2\)", re.I), "MEDIUM", "possible self-modifying immediate"),
+    ("asm_smc_marker", re.compile(r"(?<!\w)\$\s*[+-]\s*[12]\b|\bld\s*\((?!\s*i[xy]\s*[+-])[^)\n]*[+-]\s*[123]\s*\)\s*,", re.I), "MEDIUM", "possible self-modifying immediate"),
     ("asm_manual_copy", re.compile(r"ld\s+a,\s*\(hl\)\s*\n\s*ld\s*\(de\),\s*a\s*\n\s*inc\s+hl\s*\n\s*inc\s+de", re.I), "MEDIUM", "manual byte copy may be LDI/unroll candidate"),
     ("asm_loop_ram_state", re.compile(r"ld\s+(bc|de|hl),\s*\([^)]*\)(?:[^\n]*\n){1,12}.*ld\s*\([^)]*\),\s*\1(?:[^\n]*\n){0,8}.*\b(djnz|jr\s+nz|jp\s+nz)\b", re.I), "MEDIUM", "loop spills state to RAM inside body"),
     ("asm_border_beeper", re.compile(r"\bout\s*\(\s*(?:0xfe|\$fe|254)\s*\)", re.I), "CHECK", "border/beeper write; timing-sensitive on Spectrum"),
-    ("asm_ay_ports", re.compile(r"\b(?:0xfffd|\$fffd|65533|0xbffd|\$bffd|49149)\b", re.I), "CHECK", "possible AY register/data port activity"),
+    ("asm_ay_ports", re.compile(r"(?:\b(?:out|in)\b[^\n]*|\bld\s+bc\s*,\s*)(?:0x[fb]ffd|\$[fb]ffd|[fb]ffdh|65533|49149)\b", re.I), "CHECK", "possible AY register/data port activity"),
     ("asm_floating_bus", re.compile(r"\bin\s+a\s*,\s*\(\s*(?:0xff|\$ff|255)\s*\)", re.I), "DANGEROUS", "possible floating-bus read"),
     ("c_libpull_string", re.compile(r"\b(strlen|strcmp|strcpy|strncpy|memcmp|memcpy|memmove|sprintf|printf)\s*\("), "CHECK", "may pull library or duplicate helpers; check map before swapping helpers"),
     ("c_fixed_compare", re.compile(r"\bstrcmp\s*\(\s*[^,\n]+,\s*[^)\n]+\)\s*==\s*0"), "CHECK", "fixed-buffer compare candidate only after length/NUL/link-size proof"),
@@ -45,8 +45,35 @@ PATTERNS = [
     ("c_loop_scan", re.compile(r"\bfor\s*\([^;]+;[^;]+;[^)]*\)|\bwhile\s*\("), "INFO", "hot loops may merit map/listing check"),
 ]
 
-EXTS = {".c", ".h", ".asm", ".s", ".inc", ".lst", ".lis"}
-IGNORE_DIRS = EXCLUDE_DIRS | {".mex"}
+ASM_EXTS = {".asm", ".s", ".inc", ".lst", ".lis"}
+C_EXTS = {".c", ".h"}
+EXTS = C_EXTS | ASM_EXTS
+IGNORE_DIRS = EXCLUDE_DIRS | {".mex", "build", "dist", "obj", "out", "gen", "generated"}
+INLINE_ASM_RE = re.compile(r"__asm\b(.*?)__endasm\b|\b__?asm__?\s*\((.*?)\)", re.S | re.I)
+
+
+def strip_c_source(text: str) -> str:
+    in_block = False
+    out = []
+    for line in text.splitlines():
+        cleaned, in_block = strip_c_comments(line, in_block)
+        out.append(cleaned)
+    return "\n".join(out)
+
+
+def strip_asm_source(text: str) -> str:
+    return "\n".join(line.split(";", 1)[0].rstrip() for line in text.splitlines())
+
+
+def inline_asm_view(stripped_c: str) -> str:
+    """Keep newline count so line numbers match original C file while blanking non-ASM C code."""
+    chars = ["\n" if ch == "\n" else " " for ch in stripped_c]
+    for match in INLINE_ASM_RE.finditer(stripped_c):
+        group_idx = 1 if match.group(1) is not None else 2
+        start, end = match.span(group_idx)
+        block = strip_asm_source(stripped_c[start:end])
+        chars[start : start + len(block)] = list(block)
+    return "".join(chars)
 
 
 def is_ignored(path: Path, root: Path, ignore_dirs: set[str]) -> bool:
@@ -75,17 +102,28 @@ def main():
         if is_ignored(p, root, ignore_dirs) or not p.is_file() or p.suffix.lower() not in EXTS:
             continue
         text = p.read_text(errors="replace")
+        is_c = p.suffix.lower() in C_EXTS
+        stripped_c = strip_c_source(text) if is_c else ""
+        asm_text = inline_asm_view(stripped_c) if is_c else strip_asm_source(text)
         for name, rx, lane, note in PATTERNS:
+            if is_c and name.startswith("asm_"):
+                scan_text = asm_text
+            elif is_c:
+                scan_text = stripped_c
+            elif name.startswith("c_"):
+                continue
+            else:
+                scan_text = asm_text
             if counts[name] >= args.limit_per_pattern:
                 truncated.add(name)
                 continue
-            for m in rx.finditer(text):
+            for m in rx.finditer(scan_text):
                 if counts[name] >= args.limit_per_pattern or total >= args.limit_total:
                     truncated.add(name)
                     break
-                line = text.count("\n", 0, m.start()) + 1
+                line = scan_text.count("\n", 0, m.start()) + 1
                 rel = p.relative_to(root).as_posix()
-                snippet = " ".join(text[m.start():m.end()].split())[:120]
+                snippet = " ".join(scan_text[m.start():m.end()].split())[:120]
                 print(f"{lane:9s} {name:18s} {rel}:{line}: {snippet} -- {note}")
                 counts[name] += 1
                 total += 1
@@ -94,15 +132,17 @@ def main():
         for p in root.rglob("*.c"):
             if is_ignored(p, root, ignore_dirs) or not p.is_file():
                 continue
-            text = p.read_text(errors="replace")
-            for m in STATIC_C_FUNC.finditer(text):
+            stripped_c = strip_c_source(p.read_text(errors="replace"))
+            for m in STATIC_C_FUNC.finditer(stripped_c):
                 name = m.group(1)
-                if len(re.findall(r"\b" + re.escape(name) + r"\b", text)) != 1:
+                if len(re.findall(r"\b" + re.escape(name) + r"\b", stripped_c)) != 1:
+                    continue
+                if re.search(r"\b_" + re.escape(name) + r"\b", stripped_c):
                     continue
                 if unused_count >= args.limit_per_pattern or total >= args.limit_total:
                     truncated.add("c_unused_static_fn")
                     break
-                line = text.count("\n", 0, m.start()) + 1
+                line = stripped_c.count("\n", 0, m.start()) + 1
                 rel = p.relative_to(root).as_posix()
                 print(f"SAFE      c_unused_static_fn {rel}:{line}: {name} -- static function appears only at its definition")
                 unused_count += 1

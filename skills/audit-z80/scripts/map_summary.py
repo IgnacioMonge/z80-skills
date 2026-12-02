@@ -7,7 +7,7 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import fmt_hex, is_excluded, load_symbol_table  # noqa: E402
 
@@ -43,7 +43,7 @@ def pick_symbol_file(path: Path) -> tuple[Path, list[Path], str]:
     syms = sorted(p for p in path.rglob("*.sym") if not is_excluded(p))
     candidates = maps + syms
     if not candidates:
-        raise FileNotFoundError(f"no .map or .sym file found under {path}")
+        raise SystemExit(f"no .map or .sym file found under {path}")
     if len(maps) > 1:
         raise SystemExit("multiple .map files found; pass the intended linked artifact explicitly")
     if len(maps) == 1:
@@ -75,6 +75,7 @@ def main() -> int:
     sym_base, target = parse_args(sys.argv[1:])
     symbol_path, candidates, selected_reason = pick_symbol_file(target)
     symbols, formats, bases, duplicates = load_symbol_table(symbol_path, sym_base)
+    runtime_symbols, _, _, _ = load_symbol_table(symbol_path, sym_base, runtime_only=True)
     ambiguous = "ambiguous-plain-numeric" in bases
     print(f"symbol_file: {symbol_path}")
     print(f"selected_reason: {selected_reason}")
@@ -86,8 +87,6 @@ def main() -> int:
         except ValueError:
             shown = path
         print(f"  {idx}. {shown}")
-    if sum(1 for p in candidates if p.suffix.lower() == ".map") > 1:
-        print("warning: multiple .map files found; verify selected file is the final linked artifact")
     print("formats: " + (", ".join(f"{k}={v}" for k, v in sorted(formats.items())) or "unrecognized"))
     print("address_base: " + (", ".join(f"{k}={v}" for k, v in sorted(bases.items())) or "unknown"))
     if ambiguous:
@@ -115,14 +114,14 @@ def main() -> int:
 
     print("\n[largest_symbol_spans]")
     print("note: approximate; derived from next symbol address, not declared object size")
-    spans = symbol_spans(symbols) if not ambiguous else []
+    spans = symbol_spans(runtime_symbols) if not ambiguous else []
     if not spans:
         print("none")
     else:
         for name, addr, size in spans[:30]:
             print(f"{name}: {size} bytes at {fmt_hex(addr)}")
 
-    heavy = sorted(name for name in symbols if re.search(r"(__mul|__div|__mod|printf|sprintf|snprintf|scanf|malloc|free|strlen|strcmp|memcpy|memset)", name))
+    heavy = sorted(name for name in runtime_symbols if re.search(r"(__mul|__div|__mod|l_(?:mul|mult|div|mod|long)|printf|sprintf|snprintf|scanf|malloc|free|strlen|strcmp|memcpy|memset)", name))
     print("\n[heavy_symbols]")
     print("\n".join(heavy[:40]) if heavy else "none")
 

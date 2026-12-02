@@ -9,7 +9,7 @@ worktree contract.
 
 1. Capture primary branch, status, and diff as the contamination baseline.
 2. Create the worktree and run `RUNNER --primary <primary-root> --worktree
-   <worktree-root> -- python3 "$SKILL_DIR/scripts/preflight.py"`.
+   <worktree-root> -- <python> "$SKILL_DIR/scripts/preflight.py"`.
 3. Freeze compiler, assembler, linker, CRT/clib, flags, target, and fixture.
 4. Build the smallest target that produces the required fresh artifact.
 5. Record artifact path, command, before value, and uncertainty.

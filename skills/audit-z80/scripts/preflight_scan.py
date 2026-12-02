@@ -6,10 +6,13 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import (  # noqa: E402
+    ASM_EXTS,
+    C_EXTS,
     EXCLUDE_DIRS,
+    LISTING_EXTS,
     TEXT_EXTS,
     collect_pattern_hits,
     rel_path,
@@ -18,6 +21,7 @@ from scan_common import (  # noqa: E402
 
 PREFERRED_DIRS = ("src", "asm", "include", "overlay")
 ARTIFACT_DIRS = ("build", "out", "obj", "gen", "generated", "dist")
+CODE_EXTS = ASM_EXTS | C_EXTS | LISTING_EXTS
 
 PATTERNS = {
     "toolchain": [
@@ -27,10 +31,12 @@ PATTERNS = {
         r"\bsccz80\b",
         r"\bz80asm\b",
         r"\bz80n\b",
-        r"-compiler=sdcc",
-        r"-clib=sdcc_iy",
+        r"-compiler=(?:sdcc|sccz80)",
+        r"-clib=[A-Za-z0-9_]+",
+        r"-SO\d+",
         r"-startup=\d+",
-        r"--sdcccall\s*\d+",
+        r"CRT_STACK_SIZE",
+        r"--sdcccall[=\s]*\d+",
         r"--reserve-regs-iy",
         r"--fno-omit-frame-pointer",
         r"--fomit-frame-pointer",
@@ -38,7 +44,7 @@ PATTERNS = {
         r"--max-allocs-per-node",
         r"--peep-asm",
         r"--list\b",
-        r"-zorg=\d+",
+        r"-zorg=(?:0x|\$)?[0-9A-Fa-f]+",
         r"custom-copt-rules",
     ],
     "calling_conventions": [
@@ -55,11 +61,11 @@ PATTERNS = {
         r"\bei\b",
     ],
     "fixed_address_clues": [
-        r"\$4000\b",
-        r"\$5800\b",
-        r"\$5B[0-9A-Fa-f]{2}",
-        r"\$5C[0-9A-Fa-f]{2}",
-        r"\$FF58\b",
+        r"(?:\$|0x)4000\b|\b16384\b",
+        r"(?:\$|0x)5800\b|\b22528\b",
+        r"(?:\$|0x)5B[0-9A-Fa-f]{2}\b|\b23296\b",
+        r"(?:\$|0x)5C[0-9A-Fa-f]{2}\b|\b23552\b",
+        r"(?:\$|0x)FF58\b|\b65368\b",
         r"\boverlay_slot\b",
         r"\bring_buffer\b",
         r"\bprinter buffer\b",
@@ -72,7 +78,6 @@ PATTERNS = {
     ],
     "firmware_esxdos_divmmc": [
         r"\brst\s+(?:8|\$08|0x08|08h)\b",
-        r"\besxDOS\b",
         r"\besxdos\b",
         r"\bdivMMC\b",
         r"\bdot command\b",
@@ -111,9 +116,10 @@ def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     scope = resolve_scope(root, TEXT_EXTS)
     files = scope.files
+    code_files = [path for path in files if path.suffix.lower() in CODE_EXTS]
     recognized = recognized_dirs(root) if root.is_dir() else []
     print(f"root: {root}")
-    print("dirs_scanned: .")
+    print(f"dirs_scanned: {rel_path(root, scope.base)}")
     print("recognized_dirs: " + (", ".join(rel_path(p, scope.base) for p in recognized) if recognized else "none"))
     print("dirs_skipped: " + ", ".join(sorted(EXCLUDE_DIRS)))
     print(f"text_files_scanned: {len(files)}")
@@ -125,7 +131,9 @@ def main() -> int:
 
     for section, patterns in PATTERNS.items():
         print(f"\n[{section}]")
-        hits = collect_pattern_hits(files, scope.base, patterns, limit=8)
+        target_files = code_files if section in {"interrupts", "inline_asm"} else files
+        limit = 24 if section == "toolchain" else 8
+        hits = collect_pattern_hits(target_files, scope.base, patterns, limit=limit)
         if not hits:
             print("  none")
             continue

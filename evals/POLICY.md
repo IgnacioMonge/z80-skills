@@ -1,6 +1,6 @@
 # Policy decision evaluation
 
-Revision 0.8.3 adds 18 optional decision scenarios in `policy.jsonl` and the
+Revision 0.8.3+ adds 20 optional decision scenarios in `policy.jsonl` and the
 strict `schemas/policy-result.schema.json` output contract. Existing routing
 and evidence datasets, schemas, runner code, and historical baseline are unchanged.
 

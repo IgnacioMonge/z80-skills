@@ -9,7 +9,7 @@ Run from the repository root with the host-approved Python interpreter:
 - `python skills/audit-z80/scripts/smoke_test.py` and
   `python skills/shrink-z80/tests/run_smoke.py`: additional analyzer checks.
 - `python scripts/run_behavior_evals.py --dry-run`: default evaluation datasets;
-  see [validation](../README.md#validation) for optional policy cases and live runs.
+  see [validation](../README.md#development-and-validation) for optional policy cases and live runs.
 
 Regression lessons: compare Python executable identity, not Windows path
 spelling; build tests use `python_for_shell` like production. Preserve

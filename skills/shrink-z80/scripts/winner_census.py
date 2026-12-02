@@ -49,7 +49,7 @@ def load_map(path: Path) -> list[tuple[int, str, str, str]]:
         if not m:
             continue
         name, addr, module, section = m.group(1), int(m.group(2), 16), m.group(3), m.group(4)
-        if not section.startswith(CODE_SECTION_HINTS):
+        if not section.lower().startswith(CODE_SECTION_HINTS):
             continue
         if addr not in rows or rows[addr][1].startswith(LOCAL_PREFIXES):
             rows[addr] = (addr, name, module, section)
@@ -152,17 +152,20 @@ def falls_through(code: bytes, offset: int, prev_section: str = "") -> bool:
 
 
 PUSH_OPCODES = {0xC5, 0xD5, 0xE5, 0xF5}
-EPILOGUE_POPS = {0xC1, 0xD1, 0xE1}
+EPILOGUE_POPS = {0xC1, 0xD1, 0xE1, 0xF1}
+PUSH_FOR_POP = {0xC1: 0xC5, 0xD1: 0xD5, 0xE1: 0xE5, 0xF1: 0xF5}
 
 
 def is_epilogue_restore(blob: bytes, call_offset: int, cleanup_end: int) -> bool:
-    """True when pop bc/de/hl after call is immediately followed by ret and has no arg push before call."""
+    """True when pop after call restores saved registers rather than cleaning stack args."""
     pops = blob[call_offset + 3 : cleanup_end]
     if not pops or any(b not in EPILOGUE_POPS for b in pops):
         return False
+    window = blob[max(0, call_offset - 8) : call_offset]
+    if len(pops) == 1 and PUSH_FOR_POP[pops[0]] in window:
+        return True
     if cleanup_end >= len(blob) or blob[cleanup_end] != 0xC9:
         return False
-    window = blob[max(0, call_offset - 8) : call_offset]
     return not any(b in PUSH_OPCODES for b in window)
 
 
@@ -190,10 +193,15 @@ def main() -> int:
         prev_sec_by_addr[addr] = rt_sections.get(rts[idx - 1][0], "") if idx > 0 else ""
     overlays = {}
     for spec in args.overlay:
-        name, _, path = spec.partition("=")
+        if "=" in spec:
+            name, _, path = spec.partition("=")
+        else:
+            name, path = "", spec
+        if not path:
+            raise SystemExit(f"invalid --overlay spec {spec!r}; expected [NAME=]PATH")
         overlays[name or Path(path).stem] = Path(path).read_bytes()
 
-    print(f"[pressure]\nresident {args.origin:#06x}..{end:#06x} = {len(code)} B; "
+    print(f"[pressure]\nresident {args.origin:#06x}..{end:#06x} = {end - args.origin} B (bin {len(code)} B); "
           f"threshold {args.min_bytes} B; overlays {len(overlays)}")
 
     by_module = collections.Counter()
@@ -209,9 +217,13 @@ def main() -> int:
     ovl_refs = {k: strong_refs(v, None) for k, v in overlays.items()}
     owner_starts = [r[0] for r in rts]
 
-    def owner(offset: int) -> int:
-        lo, hi = 0, len(owner_starts) - 1
+    def owner(offset: int) -> int | None:
+        if not owner_starts:
+            return None
         addr = args.origin + offset
+        if addr < owner_starts[0]:
+            return None
+        lo, hi = 0, len(owner_starts) - 1
         while lo < hi:
             mid = (lo + hi + 1) // 2
             if owner_starts[mid] <= addr:
@@ -232,18 +244,32 @@ def main() -> int:
             k: strong_users.get(k, 0) + weak_users.get(k, 0)
             for k in set(strong_users) | set(weak_users)
         }
-        weak = weak_word_count(code, addr, own) + sum(weak_users.values())
-        info[addr] = (size, name, module, callers, users, weak)
+        res_weak = weak_word_count(code, addr, own)
+        ovl_weak = sum(weak_users.values())
+        weak = res_weak + ovl_weak
+        info[addr] = (size, name, module, callers, users, weak, res_weak, ovl_weak)
 
     moves: dict[int, tuple[str, str]] = {}
-    for addr, (size, name, module, callers, users, weak) in info.items():
-        if not callers and len(users) == 1:
+    for addr, (size, name, module, callers, users, weak, res_weak, _ovl_weak) in info.items():
+        if (
+            not callers
+            and len(users) == 1
+            and res_weak == 0
+            and not falls_through(code, addr - args.origin, prev_sec_by_addr.get(addr, ""))
+        ):
             moves[addr] = (next(iter(users)), "")
     changed = True
     while changed:  # resident helpers whose every caller moves to the same overlay
         changed = False
-        for addr, (size, name, module, callers, users, weak) in info.items():
-            if addr in moves or not callers or not callers <= set(moves):
+        for addr, (size, name, module, callers, users, weak, res_weak, _ovl_weak) in info.items():
+            if (
+                addr in moves
+                or not callers
+                or None in callers
+                or res_weak > 0
+                or falls_through(code, addr - args.origin, prev_sec_by_addr.get(addr, ""))
+                or not callers <= set(moves)
+            ):
                 continue
             targets = {moves[c][0] for c in callers} | set(users)
             if len(targets) == 1:
@@ -252,7 +278,7 @@ def main() -> int:
                 changed = True
     groups = collections.defaultdict(list)
     for addr, (ovl, via) in moves.items():
-        groups[ovl].append((info[addr][0], info[addr][1], info[addr][2], via, info[addr][5]))
+        groups[ovl].append((info[addr][0], info[addr][1], info[addr][2], via, info[addr][7]))
     print("\n[overlay_only]  move into that overlay if it has room; verify C/ASM callers")
     shown = 0
     for ovl, items in sorted(groups.items(), key=lambda kv: -sum(i[0] for i in kv[1])):
@@ -267,7 +293,7 @@ def main() -> int:
     if not shown:
         print("  none" + ("" if overlays else " (no --overlay given)"))
 
-    dead = [(s, n, m) for a, (s, n, m, callers, users, weak) in info.items()
+    dead = [(s, n, m) for a, (s, n, m, callers, users, weak, _rw, _ow) in info.items()
             if s >= args.min_bytes and not callers and not users and weak <= 0
             and not falls_through(code, a - args.origin, prev_sec_by_addr.get(a, ""))]
     print("\n[unreferenced]  no reference anywhere and no fall-through; check indirect use")

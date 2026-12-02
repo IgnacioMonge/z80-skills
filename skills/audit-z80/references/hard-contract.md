@@ -41,8 +41,9 @@ defaults change only when the user explicitly requests that change.
      Python interpreter. First canonicalize the discovered `SKILL.md` path by
      following symlinks and Windows junctions, derive `<skill-dir>` from its
      physical parent, and verify
-     `<skill-dir>/../../scripts/run_in_worktree.py` exists. Invoke the verified
-     runner, passing
+     `<skill-dir>/../../scripts/run_in_worktree.py` exists. A missing runner
+     below an uncanonicalized catalog alias is not evidence that the packaged
+     runner is absent. Invoke the verified runner, passing
      `--primary <primary-root> --worktree <worktree-root> -- <command>`.
      For an explicit historical comparison, insert `--expected-commit <full-sha>`
      before `--` using the commit resolved from the requested range.

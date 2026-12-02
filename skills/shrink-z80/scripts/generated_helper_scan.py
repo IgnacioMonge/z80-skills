@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from scan_common import ASM_EXTS, LISTING_EXTS, branch_targets, map_symbol_is_runtime, rel_path, resolve_target_scope, source_kind, print_scope
+from scan_common import ASM_EXTS, LISTING_EXTS, branch_targets, map_symbol_is_runtime, rel_path, resolve_target_scope, source_kind, strip_line_comment, print_scope
 
 SYMBOL_RE = re.compile(r"^(\S+)\s*=\s*\$([0-9A-Fa-f]+)\s*;")
 HELPER_RE = re.compile(r"(__mul|__div|__mod|l_(?:mul|mult|div|mod|long)|printf|sprintf|snprintf|scanf|malloc|free|strlen|strcmp|strcpy|strcat|memcpy|memset)", re.IGNORECASE)
@@ -42,7 +42,10 @@ def main() -> int:
         kind = source_kind(path, scope.base)
         text = path.read_text(encoding="utf-8", errors="ignore").splitlines()
         for lineno, line in enumerate(text, 1):
-            for target_name in branch_targets(line):
+            code = strip_line_comment(line)
+            if not code:
+                continue
+            for target_name in branch_targets(code):
                 if HELPER_RE.search(target_name) or target_name in helpers:
                     hits.setdefault(target_name, []).append(f"[{kind}] {rel_path(path, scope.base)}:{lineno}: {line.strip()}")
 

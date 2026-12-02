@@ -257,34 +257,37 @@ def strip_c_comments(line: str, in_block: bool) -> tuple[str, bool]:
 
 
 def active_c_lines(lines: list[str]) -> list[tuple[int, str]]:
-    active_stack = [True]
+    # Each frame is (parent_active, any_branch_taken, current_active).
+    stack: list[tuple[bool, bool, bool]] = [(True, True, True)]
     in_block = False
     out: list[tuple[int, str]] = []
     for lineno, raw in enumerate(lines, start=1):
         line, in_block = strip_c_comments(raw, in_block)
         stripped = line.strip().lower()
-        parent_active = all(active_stack)
+        parent_active = stack[-1][2]
         if re.match(r"#\s*if\s+(?:0|false)\b", stripped):
-            active_stack.append(False if parent_active else False)
+            stack.append((parent_active, False, False))
             continue
         if re.match(r"#\s*if(?:def|ndef)?\b", stripped):
-            active_stack.append(parent_active)
-            continue
-        if re.match(r"#\s*else\b", stripped):
-            if len(active_stack) > 1:
-                old = active_stack.pop()
-                parent = all(active_stack)
-                active_stack.append(parent and not old)
+            stack.append((parent_active, parent_active, parent_active))
             continue
         if re.match(r"#\s*elif\b", stripped):
-            if len(active_stack) > 1:
-                active_stack[-1] = False
+            if len(stack) > 1:
+                parent, taken, _ = stack[-1]
+                is_zero = bool(re.match(r"#\s*elif\s+(?:0|false)\b", stripped))
+                take = False if is_zero else (parent and not taken)
+                stack[-1] = (parent, taken or take, take)
+            continue
+        if re.match(r"#\s*else\b", stripped):
+            if len(stack) > 1:
+                parent, taken, _ = stack[-1]
+                stack[-1] = (parent, True, parent and not taken)
             continue
         if re.match(r"#\s*endif\b", stripped):
-            if len(active_stack) > 1:
-                active_stack.pop()
+            if len(stack) > 1:
+                stack.pop()
             continue
-        if all(active_stack):
+        if stack[-1][2]:
             out.append((lineno, line))
     return out
 
@@ -388,12 +391,16 @@ def parse_symbol_line(
 def load_symbol_table(
     symbol_path: Path,
     sym_base: str = "auto",
+    *,
+    runtime_only: bool = False,
 ) -> tuple[dict[str, int], Counter[str], Counter[str], dict[str, set[int]]]:
     symbols: dict[str, int] = {}
     formats: Counter[str] = Counter()
     bases: Counter[str] = Counter()
     duplicates: dict[str, set[int]] = {}
     for line in symbol_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if runtime_only and not map_symbol_is_runtime(line):
+            continue
         parsed = parse_symbol_line(line, sym_base)
         if parsed is None:
             continue

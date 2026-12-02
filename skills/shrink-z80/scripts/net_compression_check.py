@@ -116,7 +116,7 @@ def main() -> int:
         claim = net_storage
         print("  claim_figure: Net_storage (Workspace NOT subtracted)")
     elif args.pressure_target == "RAM_peak":
-        claim = -ram_peak_delta  # lower peak is better; report delta
+        claim = ram_peak_delta
         print("  claim_figure: RAM_peak_delta (positive means more peak RAM)")
     else:
         claim = net_resident

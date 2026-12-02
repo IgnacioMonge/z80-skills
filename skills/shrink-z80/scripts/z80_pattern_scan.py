@@ -27,7 +27,7 @@ PATTERNS: dict[str, tuple[str, str]] = {
         "possible timing pad; keep as rejected/unsafe unless audio, raster, loader, or I/O cadence is disproven",
     ),
     "dynamic-vector-dispatch": (
-        r"\b(jp|call)\s+\((hl|ix|iy)\)",
+        r"\bjp\s+\((hl|ix|iy)\)",
         "pointer dispatch may indicate bytecode/token interpreter, vector table, or generated code opportunity",
     ),
     "r-register-rng": (
@@ -67,7 +67,7 @@ PATTERNS: dict[str, tuple[str, str]] = {
         "banking/paging present; split resident vs banked size claims and cold-code move candidates",
     ),
     "z80n-op": (
-        r"\b(mul\s+d?e|pixelad|pixeldn|setae|swapnib|mirror|ldirx|ldddx|nextreg)\b",
+        r"\b(mul\s+d\s*,?\s*e|pixelad|pixeldn|setae|swapnib|mirror|ldirx|lddrx|nextreg)\b",
         "Z80N-only surface; size win only if Next is in target matrix and multi-target gate still holds",
     ),
     "crt-startup-hint": (
@@ -79,8 +79,8 @@ PATTERNS: dict[str, tuple[str, str]] = {
         "possible instruction-skip / better-else / overlapping-entry seed; verify flags and swallowed bytes",
     ),
     "conditional-rst-disp": (
-        r"\bjr\s+(?:z|nz|c|nc)\s*,\s*\$\s*|\bjr\s+(?:z|nz|c|nc)\s*,\s*-1\b",
-        "jr cc,$-1 style may encode conditional rst via $FF displacement; confirm vector ownership",
+        r"\bjr\s+(?:z|nz|c|nc)\s*,\s*\$\s*\+\s*1\b",
+        "jr cc,$+1 encodes conditional rst 38h via $FF displacement; confirm vector ownership",
     ),
 }
 
@@ -160,7 +160,7 @@ STACK_TOUCH_RE = re.compile(
 )
 COND_BRANCH_RE = re.compile(r"^\s*(?:jr|jp|call)\s+(z|nz|c|nc|m|p|pe|po)\b", re.IGNORECASE)
 DJNZ_RE = re.compile(r"^\s*djnz\b", re.IGNORECASE)
-LD_A_ZERO_RE = re.compile(r"^\s*ld\s+a\s*,\s*(?:0|\$00|0x00|00h)\b", re.IGNORECASE)
+LD_A_ZERO_RE = re.compile(r"^\s*(?:ld\s+a\s*,\s*(?:0|\$00|0x00|00h)|xor\s+a)\b", re.IGNORECASE)
 LD_A_MASK_RE = re.compile(r"^\s*ld\s+a\s*,\s*(?:1|\$01|0x01|01h|255|\$ff|0xff|0ffh)\b", re.IGNORECASE)
 IXIY_RE = re.compile(r"\b(?:ix|iy|ixh|ixl|iyh|iyl)\b|[,(]\s*i[xy]\s*[+-]", re.IGNORECASE)
 LDI_LIKE_RE = re.compile(r"^\s*(?:ldi|ld\s+a\s*,\s*\(hl\)|ld\s+\(de\)\s*,\s*a|inc\s+(?:hl|de))\b", re.IGNORECASE)
@@ -172,7 +172,7 @@ LOOP_RE = re.compile(r"\b(for|while)\s*\(", re.IGNORECASE)
 STRLEN_RE = re.compile(r"\b(strlen|strcmp|memcpy|memset)\s*\(", re.IGNORECASE)
 SWITCH_RE = re.compile(r"\bswitch\s*\(", re.IGNORECASE)
 CASE_RE = re.compile(r"\bcase\b")
-DB_LONG_RE = re.compile(r"\b(d[bef][bms]?|db|defb)\b\s+(.+)", re.IGNORECASE)
+DB_LONG_RE = re.compile(r"(?<!\w)(?:db|defb|defm|defs|\.db|\.byte)\b\s+(.+)", re.IGNORECASE)
 
 
 def rel(path: Path, root: Path) -> str:
@@ -394,7 +394,7 @@ def scan_asm_data(
         match = DB_LONG_RE.search(line)
         if not match:
             continue
-        payload = match.group(2)
+        payload = match.group(1)
         if payload.count(",") >= 15:
             add_hit(
                 hits,
@@ -520,11 +520,15 @@ def scan_file(
             block_start = idx - 1
             while block_start >= 0:
                 label, _rest = split_label(clean[block_start])
-                if label is not None or is_unconditional_exit(clean[block_start]):
+                if is_unconditional_exit(clean[block_start]):
+                    block_start += 1
+                    break
+                if label is not None:
                     break
                 block_start -= 1
+            block_start = max(0, block_start)
             stack_touched = any(
-                STACK_TOUCH_RE.search(clean[pos]) for pos in range(block_start + 1, idx)
+                STACK_TOUCH_RE.search(clean[pos]) for pos in range(block_start, idx)
             )
             if uncond_targets and not stack_touched and nxt < len(clean) and RET_RE.search(clean[nxt]):
                 add_hit(

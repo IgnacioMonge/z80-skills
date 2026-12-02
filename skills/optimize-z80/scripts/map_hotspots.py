@@ -8,7 +8,9 @@ import re
 from pathlib import Path
 
 Z88DK_RE = re.compile(r"^\s*([A-Za-z_.$@?][\w.$@?]*)\s*=\s*\$([0-9A-Fa-f]+)\s*;\s*([^\n]*)")
-GENERIC_RE = re.compile(r"^\s*(?:0x|\$)?([0-9A-Fa-f]{4,6})\s+([A-Za-z_.$@?][\w.$@?]*)\b")
+NOI_RE = re.compile(r"^\s*DEF\s+([A-Za-z_.$@?][\w.$@?]*)\s+(?:0x|\$)([0-9A-Fa-f]+)\b", re.I)
+SJASM_RE = re.compile(r"^\s*([A-Za-z_.$@?][\w.$@?]*):?\s+equ\s+(?:0x|\$)([0-9A-Fa-f]+)\b", re.I)
+GENERIC_RE = re.compile(r"^\s*(?:0x|\$)?([0-9A-Fa-f]{4,8})\s+([A-Za-z_.$@?][\w.$@?]*)\b")
 LOCAL_PREFIXES = ("l_", "i_", "__str_", "___str_")
 TAIL_RE = re.compile(r"^__(.+?)(?:_END)?_tail$", re.IGNORECASE)
 
@@ -43,6 +45,10 @@ def parse_z88dk(line):
 
 
 def parse_generic(line):
+    m = NOI_RE.match(line) or SJASM_RE.match(line)
+    if m:
+        name, addr_hex = m.groups()
+        return {"name": name, "addr": int(addr_hex, 16), "kind": "symbol", "scope": "", "module": "", "section": "generic", "src": "", "format": "generic"}
     m = GENERIC_RE.match(line)
     if not m:
         return None
@@ -73,7 +79,7 @@ def parse_map(path: Path):
     return syms, fmt, fmt_counts, tails
 
 
-def estimate_sizes(syms, tails=None):
+def estimate_sizes(syms, tails=None, missing_tails: set[str] | None = None):
     tails = tails or {}
     groups = {}
     for s in syms:
@@ -81,7 +87,14 @@ def estimate_sizes(syms, tails=None):
         groups.setdefault(key, []).append(s)
     rows = []
     for key, vals in groups.items():
-        vals = sorted(vals, key=lambda x: (x["addr"], x["name"].startswith(LOCAL_PREFIXES)))
+        vals = sorted(
+            vals,
+            key=lambda x: (
+                x["addr"],
+                x.get("scope") == "local",
+                x["name"].startswith(LOCAL_PREFIXES),
+            ),
+        )
         folded = []
         for s in vals:
             if (
@@ -97,6 +110,8 @@ def estimate_sizes(syms, tails=None):
         for i, s in enumerate(folded):
             nxt = folded[i + 1]["addr"] if i + 1 < len(folded) else sec_tail
             if nxt is None:
+                if missing_tails is not None and i == len(folded) - 1:
+                    missing_tails.add(key)
                 continue
             if sec_tail is not None:
                 nxt = min(nxt, sec_tail)
@@ -116,12 +131,17 @@ def main():
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
     syms, fmt, counts, tails = parse_map(Path(args.map))
-    rows = estimate_sizes(syms, tails)
+    missing_tails: set[str] = set()
+    rows = estimate_sizes(syms, tails, missing_tails=missing_tails)
     payload = {"map": args.map, "format": fmt, "format_counts": counts, "symbols": len(syms), "top": rows[: args.top], "warnings": []}
     if not syms:
         payload["warnings"].append("no symbols parsed; unsupported map format or stripped map")
     if fmt == "generic":
         payload["warnings"].append("generic parser used; section grouping and sizes are approximate")
+    if missing_tails:
+        payload["warnings"].append(
+            "last symbol(s) omitted without section tail for: " + ", ".join(sorted(missing_tails))
+        )
     payload["warnings"].append("sizes are estimates from adjacent symbols; confirm with lst/sym/build reports")
     if args.json:
         print(json.dumps(payload, indent=2))

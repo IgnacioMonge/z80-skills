@@ -8,7 +8,7 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import (  # noqa: E402
     ASM_EXTS,
@@ -25,6 +25,7 @@ from scan_common import (  # noqa: E402
     read_text_lines,
     rel_path,
     resolve_scope,
+    strip_c_comments,
     strip_line_comment,
 )
 
@@ -76,7 +77,7 @@ PATTERNS: dict[str, tuple[str, str]] = {
         "check DI/EI balance, IM setup, HALT wakeup, ISR return type, and shared-state protection",
     ),
     "port-io": (
-        r"\b(in|out)\s*(?:a\s*,)?\(",
+        r"\bin\s+(?:[abcdehlf]\s*,\s*)?\(|\bout\s*\([^)]+\)\s*,",
         "verify port decode, timing, border/AY/UART/esxDOS side effects, and register preservation",
     ),
     "rst8-or-esxdos": (
@@ -92,7 +93,7 @@ PATTERNS: dict[str, tuple[str, str]] = {
         "I/R register behavior can expose interrupt flip-flop, refresh-register, or entropy assumptions",
     ),
     "next-only-or-undocumented": (
-        r"\b(nextreg|mul\s+de|swapnib|mirror|pixeldn|pixeldm|setae|ldix|lddx|ldirx|lddrx|sll)\b|\b(ixh|ixl|iyh|iyl)\b",
+        r"\b(nextreg|mul\s+d\s*,?\s*e|swapnib|mirror|pixeldn|pixelad|setae|ldix|lddx|ldirx|lddrx|sll)\b|\b(ixh|ixl|iyh|iyl)\b",
         "target-specific or undocumented opcode; reject for plain 48K unless preflight proves support",
     ),
     "expensive-c-runtime-trigger": (
@@ -118,7 +119,7 @@ HALT_RE = re.compile(r"\bhalt\b", re.IGNORECASE)
 DJNZ_RE = re.compile(r"^\s*djnz\b", re.IGNORECASE)
 CALL_RE = re.compile(r"\bcall\b", re.IGNORECASE)
 EI_ONLY_RE = re.compile(r"^\s*ei\b", re.IGNORECASE)
-EI_BOUNDARY_RE = re.compile(r"^\s*(?:ret[imn]?|jp\s+[^,;]+|jr\s+[^,;]+|halt)\b", re.IGNORECASE)
+EI_BOUNDARY_RE = re.compile(r"^\s*(?:ret[in]?|jp\s+[^,;]+|jr\s+[^,;]+|halt)\b", re.IGNORECASE)
 EXX_RE = re.compile(r"\bexx\b", re.IGNORECASE)
 EX_AF_RE = re.compile(r"\bex\s+af\s*,\s*af'\b", re.IGNORECASE)
 PUSH_RE = re.compile(r"^\s*push\s+(af|bc|de|hl|ix|iy)\b", re.IGNORECASE)
@@ -126,7 +127,7 @@ POP_RE = re.compile(r"^\s*pop\s+(af|bc|de|hl|ix|iy)\b", re.IGNORECASE)
 POP_HL_RE = re.compile(r"^\s*pop\s+hl\b", re.IGNORECASE)
 LD_SP_RE = re.compile(r"^\s*ld\s+sp\s*,", re.IGNORECASE)
 RESTORE_SP_RE = re.compile(
-    r"^\s*(?:ld\s+sp\s*,\s*\([^)]*\)|ld\s+sp\s*,\s*(?:hl|ix|iy)|pop\s+sp)\b",
+    r"^\s*(?:ld\s+sp\s*,\s*\([^)]*\)|ld\s+sp\s*,\s*(?:hl|ix|iy))\b",
     re.IGNORECASE,
 )
 COND_BRANCH_RE = re.compile(
@@ -134,14 +135,17 @@ COND_BRANCH_RE = re.compile(
 )
 CARRY_BRANCH_RE = re.compile(r"^\s*(?:jr|jp|call|ret)\s+(c|nc)\b", re.IGNORECASE)
 FLAG_NEUTRAL_RE = re.compile(
-    r"^\s*(?:ld|ex|exx|push|pop|di|ei|im|nop)\b", re.IGNORECASE
+    r"^\s*(?:ld\s+(?!a\s*,\s*[ir]\b)|ex\s+(?!af\s*,\s*af'\b)|exx|push|pop\s+(?!af\b)|di|ei|im|nop|(?:inc|dec)\s+(?:bc|de|hl|sp|ix|iy))\b",
+    re.IGNORECASE,
 )
 INC_DEC_RE = re.compile(r"^\s*(?:inc|dec)\s+", re.IGNORECASE)
 BLOCK_RE = re.compile(r"\b(ldir|lddr|cpir|cpdr|inir|indr|otir|otdr)\b", re.IGNORECASE)
-LD_BC_ZERO_RE = re.compile(r"\bld\s+bc\s*,\s*(?:0|\$0|#0|0x0)\b", re.IGNORECASE)
+IO_BLOCK_RE = re.compile(r"\b(inir|indr|otir|otdr)\b", re.IGNORECASE)
+LD_BC_ZERO_RE = re.compile(r"\bld\s+bc\s*,\s*(?:0+|\$0+|#0+|0x0+|0+h)\b", re.IGNORECASE)
+LD_B_ZERO_RE = re.compile(r"\bld\s+b\s*,\s*(?:0+|\$0+|#0+|0x0+|0+h)\b", re.IGNORECASE)
 LOOP_RE = re.compile(r"\b(for|while)\s*\(", re.IGNORECASE)
 STRLEN_RE = re.compile(r"\bstrlen\s*\(", re.IGNORECASE)
-INLINE_ASM_START_RE = re.compile(r"\b__asm\b|#asm\b", re.IGNORECASE)
+INLINE_ASM_START_RE = re.compile(r"\b__asm\b(?!\s*\()|#asm\b", re.IGNORECASE)
 INLINE_ASM_END_RE = re.compile(r"\b__endasm\b|#endasm\b", re.IGNORECASE)
 INLINE_ASM_TOUCH_RE = re.compile(
     r"\b(?:ld|pop|push|exx|ex|add|adc|sbc|sub|xor|or|and|cp|inc|dec|call|rst|jp\s*\(|out|in|di|ei)\b",
@@ -149,7 +153,12 @@ INLINE_ASM_TOUCH_RE = re.compile(
 )
 EXPORT_RE = re.compile(r"^\s*(?:PUBLIC|GLOBAL|XDEF|EXPORT|\.globl)\s+(.+)", re.IGNORECASE)
 ARRAY_DECL_RE = re.compile(r"\b(?:uint8_t|char|unsigned\s+char)\s+(\w+)\s*\[(\d+)\]")
-ARRAY_WRITE_RE = re.compile(r"\b(\w+)\s*\[([^]]+)\]\s*=")
+ARRAY_WRITE_RE = re.compile(r"\b(\w+)\s*\[([^]]+)\]\s*=(?!=)")
+
+COMPILED_PATTERNS = [
+    (name, re.compile(pattern, re.IGNORECASE), note)
+    for name, (pattern, note) in PATTERNS.items()
+]
 
 HIGH_KEYS = {
     "block-op-bc-zero", "halt-while-di-active", "exit-with-interrupts-disabled",
@@ -243,6 +252,7 @@ def scan_asm_structure(
     label_line = 1
     stack_delta = 0
     di_line: int | None = None
+    di_code_lines = 0
     long_di_reported = False
     exx_parity = 0
     exaf_parity = 0
@@ -255,6 +265,7 @@ def scan_asm_structure(
             label_line, \
             stack_delta, \
             di_line, \
+            di_code_lines, \
             long_di_reported, \
             exx_parity, \
             exaf_parity, \
@@ -264,6 +275,7 @@ def scan_asm_structure(
         label_line = lineno
         stack_delta = 0
         di_line = None
+        di_code_lines = 0
         long_di_reported = False
         exx_parity = 0
         exaf_parity = 0
@@ -289,9 +301,13 @@ def scan_asm_structure(
 
         if DI_RE.search(stripped):
             di_line = lineno
+            di_code_lines = 0
             long_di_reported = False
+        elif di_line is not None:
+            di_code_lines += 1
         if EI_RE.search(stripped):
             di_line = None
+            di_code_lines = 0
             long_di_reported = False
         if di_line is not None and HALT_RE.search(stripped):
             add_hit(
@@ -302,7 +318,7 @@ def scan_asm_structure(
                 lines[idx],
                 f"HALT appears after DI in {current_label}; prove an EI or interrupt source can wake it",
             )
-        if di_line is not None and not long_di_reported and lineno - di_line > 64:
+        if di_line is not None and not long_di_reported and di_code_lines > 64:
             add_hit(
                 hits,
                 "long-di-span",
@@ -322,9 +338,10 @@ def scan_asm_structure(
         if EX_AF_RE.search(stripped):
             exaf_parity ^= 1
         if LD_SP_RE.search(stripped):
-            sp_hijack_line = lineno
-        if RESTORE_SP_RE.search(stripped):
-            sp_hijack_line = None
+            if sp_hijack_line is not None and RESTORE_SP_RE.search(stripped):
+                sp_hijack_line = None
+            else:
+                sp_hijack_line = lineno
 
         if previous_code is not None:
             prev_lineno, prev = previous_code
@@ -367,7 +384,9 @@ def scan_asm_structure(
 
         if BLOCK_RE.match(stripped):
             window = "\n".join(clean[max(0, idx - 6) : idx])
-            if LD_BC_ZERO_RE.search(window):
+            if LD_BC_ZERO_RE.search(window) or (
+                IO_BLOCK_RE.match(stripped) and LD_B_ZERO_RE.search(window)
+            ):
                 add_hit(
                     hits,
                     "block-op-bc-zero",
@@ -448,12 +467,19 @@ def scan_c_structure(
     clean: list[str],
     hits: dict[str, list[Hit]],
 ) -> None:
-    arrays: dict[str, tuple[int, int]] = {}
-    for idx, line in enumerate(clean):
-        for name, size_s in ARRAY_DECL_RE.findall(line):
-            arrays[name] = (int(size_s), idx + 1)
+    file_arrays: dict[str, tuple[int, int]] = {}
+    local_arrays: dict[str, tuple[int, int]] = {}
+    depth = 0
 
     for idx, line in enumerate(clean):
+        if depth == 0:
+            local_arrays.clear()
+        for name, size_s in ARRAY_DECL_RE.findall(line):
+            entry = (int(size_s), idx + 1)
+            if depth == 0:
+                file_arrays[name] = entry
+            else:
+                local_arrays[name] = entry
         if LOOP_RE.search(line):
             window = "\n".join(clean[idx : min(len(clean), idx + 24)])
             if STRLEN_RE.search(window):
@@ -474,9 +500,12 @@ def scan_c_structure(
                 lines[idx],
                 "static pointer table with literals; verify generated ASM/data relocation under this z88dk/SDCC version",
             )
-        write = ARRAY_WRITE_RE.search(line)
-        if write and write.group(1) in arrays:
-            size, decl_line = arrays[write.group(1)]
+        scoped_arrays = {**file_arrays, **local_arrays}
+        for write in ARRAY_WRITE_RE.finditer(line):
+            arr_name = write.group(1)
+            if arr_name not in scoped_arrays:
+                continue
+            size, decl_line = scoped_arrays[arr_name]
             idx_expr = write.group(2).strip()
             in_bounds_const = False
             try:
@@ -493,13 +522,16 @@ def scan_c_structure(
                     lines[idx],
                     f"write to small buffer declared size {size} at line {decl_line}; prove index and terminator bounds",
                 )
+        depth = max(0, depth + line.count("{") - line.count("}"))
 
     in_inline_asm = False
     asm_start = 0
     touched_regs = False
     for idx, line in enumerate(clean):
+        started_here = False
         if INLINE_ASM_START_RE.search(line):
             in_inline_asm = True
+            started_here = True
             asm_start = idx + 1
             touched_regs = bool(INLINE_ASM_TOUCH_RE.search(line))
         elif in_inline_asm and INLINE_ASM_TOUCH_RE.search(line):
@@ -517,8 +549,9 @@ def scan_c_structure(
                 )
             in_inline_asm = False
             touched_regs = False
+            continue
 
-        if "__asm" in line and "__endasm" not in line and INLINE_ASM_TOUCH_RE.search(line):
+        if not in_inline_asm and not started_here and re.search(r"\b__asm\s*\(", line) and INLINE_ASM_TOUCH_RE.search(line):
             add_hit(
                 hits,
                 "inline-asm-register-clobber",
@@ -540,26 +573,28 @@ def scan_c_structure(
 
 
 def scan_file(
-    root: Path, path: Path, hits: dict[str, list[Hit]], calls: Counter[str]
+    root: Path,
+    path: Path,
+    lines: list[str],
+    hits: dict[str, list[Hit]],
+    calls: Counter[str],
 ) -> None:
-    try:
-        lines, skipped = read_text_lines(path)
-    except OSError:
-        return
-    if skipped:
-        return
-
-    compiled = [
-        (name, re.compile(pattern, re.IGNORECASE), note)
-        for name, (pattern, note) in PATTERNS.items()
-    ]
-    clean = [strip_line_comment(line) for line in lines]
     suffix = path.suffix.lower()
     is_asm = suffix in ASM_EXTS | LISTING_EXTS
     is_c = suffix in C_EXTS
+    if is_c:
+        clean = []
+        in_block = False
+        for line in lines:
+            stripped, in_block = strip_c_comments(line, in_block)
+            clean.append(stripped.rstrip())
+    else:
+        clean = [strip_line_comment(line) for line in lines]
 
     for idx, line in enumerate(clean):
-        for name, regex, note in compiled:
+        for name, regex, note in COMPILED_PATTERNS:
+            if name == "port-io" and is_c:
+                continue
             if regex.search(line):
                 add_hit(hits, name, path, idx + 1, lines[idx], note)
         call = conditional_call(line) if is_asm else None
@@ -590,24 +625,27 @@ def main() -> int:
     hits: dict[str, list[Hit]] = defaultdict(list)
     calls: Counter[str] = Counter()
     scope = resolve_scope(root, PATTERN_EXTS)
-    files: list[Path] = []
+    file_lines: list[tuple[Path, list[str]]] = []
     skipped_too_large: list[Path] = []
     for path in scope.files:
         if scope.kind == "directory" and is_host_only_path(path, scope.base):
             continue
-        _, skipped = read_text_lines(path)
+        try:
+            lines, skipped = read_text_lines(path)
+        except OSError:
+            continue
         if skipped:
             skipped_too_large.append(path)
         else:
-            files.append(path)
-    for path in files:
-        scan_file(root, path, hits, calls)
+            file_lines.append((path, lines))
+    for path, lines in file_lines:
+        scan_file(root, path, lines, hits, calls)
 
     hits = apply_level(hits, level)
     print(f"root: {root}")
     print(f"level: {level}")
-    print(f"files_scanned: {len(files)}")
-    print("dirs_scanned: .")
+    print(f"files_scanned: {len(file_lines)}")
+    print(f"dirs_scanned: {rel_path(root, scope.base)}")
     print("dirs_skipped: " + ", ".join(sorted(EXCLUDE_DIRS)))
     print("files_skipped_too_large: " + (str(len(skipped_too_large)) if skipped_too_large else "0"))
     for path in skipped_too_large[:20]:

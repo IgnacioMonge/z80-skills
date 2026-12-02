@@ -7,7 +7,10 @@ and the final report.
 ## Workflow Boundary
 
 `$workflow` owns effort selection, capacity, model profiles, spawning, failure
-handling, and integration review. This reference supplies only Z80 audit lanes
+handling, and integration review. Under `$workflow`, `medium` routes stay inline
+without spawning workers, `heavy` starts at most two parallel lanes by default,
+and worker briefs and upward reports (`<=250` words) follow the workflow
+contract. This reference supplies only Z80 audit lanes
 and their evidence contracts. Give selected lane briefs to the workflow control
 plan; do not recreate a second router here.
 

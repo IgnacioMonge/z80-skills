@@ -170,7 +170,7 @@ checks and a concrete fallback; do not promote it as seamless playback.
 The mechanisms were extracted critically from [Chapter 11, player/SFX](https://github.com/oisee/antique-toy/blob/7313ecfaab710d1a105b7bff3be19aaf04dc5935/chapters/ch11-sound/draft.md#L590-L858)
 and [Chapter 12, buffering/scripts](https://github.com/oisee/antique-toy/blob/7313ecfaab710d1a105b7bff3be19aaf04dc5935/chapters/ch12-music-sync/draft.md#L130-L267).
 Their sample engine does not establish these obligations; see the
-[source assessment](../../audit-z80/references/antique-toy-review.md).
+[source assessment](antique-toy-review.md).
 Use [official Next audio documentation](https://wiki.specnext.dev/Turbo_Sound_Next)
 for that backend's chip selection, channel mapping and audio-mode controls.
 [The primary chips emulator implementation](https://github.com/floooh/chips/blob/9e88298ce56319953ac7a43213a1120359f7a3a6/chips/ay38910.h#L551-L555)

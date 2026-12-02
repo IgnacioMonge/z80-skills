@@ -30,6 +30,28 @@ class AsmCallgraphTest(unittest.TestCase):
             self.assertNotIn("--call--> nz", out)
             self.assertNotIn("phantom", out)
 
+    def test_ignores_build_equ_strings_and_preserves_parent_across_local_labels_and_listings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "build").mkdir()
+            (root / "build" / "gen.asm").write_text("gen:\n  call ignored\n", encoding="utf-8")
+            (root / "app.asm").write_text(
+                "main:\n"
+                "  defm \"call fake_in_string\"\n"
+                "CONST_SYM: equ 42\n"
+                ".local_loop:\n"
+                "  call helper\n",
+                encoding="utf-8",
+            )
+            (root / "app.lst").write_text("  12  8000  CD 00 81  lst_entry:\n  13  8003  CD 10 81  call lst_sub\n", encoding="utf-8")
+            out = subprocess.check_output([sys.executable, str(MODULE), str(root)], text=True)
+            self.assertIn("main --call--> helper", out)
+            self.assertNotIn(".local_loop --call-->", out)
+            self.assertNotIn("fake_in_string", out)
+            self.assertNotIn("CONST_SYM", out)
+            self.assertNotIn("build/gen.asm", out)
+            self.assertIn("lst_entry --call--> lst_sub", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,8 +10,8 @@ from pathlib import Path
 from scan_common import ASM_EXTS, C_EXTS, LISTING_EXTS, TEXT_EXTS, active_source_lines, parse_byte_payload, read_text_lines, rel_path, resolve_target_scope, source_kind, print_scope
 
 C_STRING_RE = re.compile(r'"((?:[^"\\]|\\.)+)"')
-ASM_STRING_RE = re.compile(r"\b(?:db|defb)\s+\"([^\"]+)\"", re.IGNORECASE)
-ASM_BYTES_RE = re.compile(r"\b(?:db|defb|\.byte)\b\s+(.+)", re.IGNORECASE)
+ASM_STRING_LINE_RE = re.compile(r"(?<!\w)(?:db|defb|defm|\.db|\.ascii|\.asciz)\b\s+(.+)", re.IGNORECASE)
+ASM_BYTES_RE = re.compile(r"(?<!\w)(?:db|defb|\.db|\.byte)\b\s+(.+)", re.IGNORECASE)
 
 def decode_c_string(raw: str) -> str:
     try:
@@ -75,8 +75,10 @@ def main() -> int:
                 for match in C_STRING_RE.findall(line):
                     add_hit(hits, decode_c_string(match), kind, rel)
             if suffix in ASM_EXTS | LISTING_EXTS:
-                for match in ASM_STRING_RE.findall(line):
-                    add_hit(hits, match, kind, rel)
+                str_line = ASM_STRING_LINE_RE.search(line)
+                if str_line:
+                    for match in C_STRING_RE.findall(str_line.group(1)):
+                        add_hit(hits, decode_c_string(match), kind, rel)
             byte_match = ASM_BYTES_RE.search(line)
             if byte_match:
                 values = parse_byte_payload(byte_match.group(1))

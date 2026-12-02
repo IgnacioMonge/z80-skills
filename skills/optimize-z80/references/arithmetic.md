@@ -96,7 +96,7 @@ print("iterative division: pass counts and preloads exact")
 ```
 
 Mechanism: [iterative fixed-point division](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/iterative-fixed-point-division.md);
-see the [corpora review](../../audit-z80/references/z80-routine-corpora-review.md)
+see the [corpora review](z80-routine-corpora-review.md)
 for its checked listings and the reciprocal comparison.
 
 ## Multiplication by operand distribution
@@ -165,7 +165,7 @@ The clamped results $7F/$80 are nonzero, so Z stays a valid exactness result
 on both paths. Other flags are destroyed. Check all 65,536 inputs, both
 paths' cost and every consumer of Z. Wrap semantics need plain `LD A,L`.
 The same identity appears, without the Z result, in a
-[reviewed external routine](../../audit-z80/references/z80-routine-corpora-review.md#verified-kernels);
+[reviewed external routine](z80-routine-corpora-review.md#verified-kernels);
 that review also lists checked square-root, modulo-3, constant-division and
 decimal-conversion kernels. Licenses and local proof gate their reuse.
 

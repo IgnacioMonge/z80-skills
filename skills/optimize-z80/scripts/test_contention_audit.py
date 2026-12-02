@@ -52,5 +52,23 @@ class ContentionAuditTest(unittest.TestCase):
             )
             self.assertNotEqual(missing.returncode, 0)
 
+    def test_parses_sdcc_noi_sjasm_and_warns_unknown_banked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mapfile = Path(tmp) / "mixed.map"
+            mapfile.write_text(
+                "00004100  _sdcc_sym\n"
+                "DEF _noi_sym 0xC100\n"
+                "sj_sym: equ $5000\n",
+                encoding="utf-8",
+            )
+            out = subprocess.check_output(
+                [sys.executable, str(MODULE), str(mapfile)],
+                text=True,
+            )
+            self.assertIn("_sdcc_sym", out)
+            self.assertIn("sj_sym", out)
+            self.assertIn("unknown_banked=1", out)
+            self.assertIn("WARNING 1 symbol(s) in $C000-$FFFF", out)
+
 if __name__ == "__main__":
     unittest.main()

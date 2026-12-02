@@ -8,16 +8,21 @@ from pathlib import Path
 
 
 def flatten(prefix, value, out):
+    if isinstance(value, bool):
+        return
     if isinstance(value, dict):
         for k, v in value.items():
             flatten(f"{prefix}.{k}" if prefix else str(k), v, out)
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            flatten(f"{prefix}[{idx}]" if prefix else f"[{idx}]", item, out)
     elif isinstance(value, (int, float)):
         out[prefix] = value
 
 
 def read_json(path):
     try:
-        data = json.loads(Path(path).read_text())
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
         out = {}
         flatten("", data, out)
         return out

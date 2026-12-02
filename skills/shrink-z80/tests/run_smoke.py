@@ -434,6 +434,62 @@ def main() -> int:
         assert "_helper" not in abi, out
         assert "5 B over   1 sites  _cross_ovl [1-site: fastcall only]" in abi, out
         assert "1 x ld sp,ix; pop ix; ret" in out and "(resident net ~-3 B)" in out, out
+
+        # Regression checks for Batch 3.1 scanner fixes.
+        ram_out = run(
+            str(SKILL / "scripts" / "net_compression_check.py"),
+            "--original", "1000", "--packed", "400", "--decoder", "69",
+            "--workspace", "512", "--pressure-target", "RAM_peak",
+        )
+        assert "claim_value: 512.00" in ram_out, ram_out
+
+        # Uppercase CODE section, CRT call attribution, and fall-through protection in winner_census.
+        upper = root / "upper_census"
+        upper.mkdir()
+        # 4 bytes CRT before _entry at 0x8004: call _crt_only (0x8020)
+        crt_bytes = call(0x8020) + b"\xc9"
+        entry_bytes = b"\x00" * 27 + b"\xc9"  # 0x8004..0x8020 (28B)
+        crt_only_bytes = b"\x00" * 31 + b"\xc9"  # 0x8020..0x8040 (32B)
+        fall_src_bytes = b"\x00" * 32  # 0x8040..0x8060 (no ret -> falls into _fall_tgt)
+        fall_tgt_bytes = b"\x00" * 31 + b"\xc9"  # 0x8060..0x8080 (32B)
+        (upper / "code.bin").write_bytes(crt_bytes + entry_bytes + crt_only_bytes + fall_src_bytes + fall_tgt_bytes)
+        (upper / "ovl.bin").write_bytes(call(0x8020) + call(0x8060) + b"\xc9")
+        (upper / "game.map").write_text(
+            "_entry    = $8004 ; addr, public, , m, CODE_USER, m.c:1\n"
+            "_crt_only = $8020 ; addr, public, , m, CODE_USER, m.c:2\n"
+            "_fall_src = $8040 ; addr, public, , m, CODE_USER, m.c:3\n"
+            "_fall_tgt = $8060 ; addr, public, , m, CODE_USER, m.c:4\n",
+            encoding="ascii",
+        )
+        uc = run(str(SKILL / "scripts" / "winner_census.py"), "--map", str(upper / "game.map"),
+                 "--bin", str(upper / "code.bin"), "--origin", "0x8000",
+                 "--overlay", f"OVL={upper / 'ovl.bin'}", "--min-bytes", "3")
+        assert "_entry" in uc.split("[mass]", 1)[1].split("[overlay_only]", 1)[0], uc
+        uc_moves = uc.split("[overlay_only]", 1)[1].split("[unreferenced]", 1)[0]
+        assert "_crt_only" not in uc_moves and "_fall_tgt" not in uc_moves, uc_moves
+
+        # deadcode_scan: qualified C definitions/prototypes and EXTERN lines in ASM.
+        dc = root / "dc_qual"
+        dc.mkdir()
+        (dc / "hdr.h").write_text("void dead_proto(uint8_t a) __z88dk_fastcall;\n", encoding="ascii")
+        (dc / "code.c").write_text(
+            "static void dead_fast(uint8_t a) __z88dk_fastcall { (void)a; }\n"
+            "int main(void) { return 0; }\n",
+            encoding="ascii",
+        )
+        (dc / "stub.asm").write_text("EXTERN _dead_proto\nPUBLIC _asm_live\n_asm_live:\n  ret\n", encoding="ascii")
+        dc_out = run(str(SKILL / "scripts" / "deadcode_scan.py"), str(dc))
+        assert "dead_fast:" in dc_out.split("[possible_unreferenced_symbols]", 1)[1], dc_out
+
+        # libpull_scan: comment mentioning sccz80 does not hide SDCC helpers.
+        lp = root / "lp_sdcc"
+        lp.mkdir()
+        (lp / "Makefile").write_text("CC = zcc +zx -compiler=sdcc\n", encoding="ascii")
+        (lp / "app.c").write_text("/* port from sccz80 */\nint f(int a, int b) { return a * b; }\n", encoding="ascii")
+        (lp / "app.map").write_text("__mulint = $8010 ; addr, public, , crt0, code_crt, crt0.asm:1\n", encoding="ascii")
+        lp_out = run(str(SKILL / "scripts" / "libpull_scan.py"), str(lp), str(lp / "app.map"))
+        assert "__mulint" in lp_out, lp_out
+
         print("smoke ok")
         return 0
     finally:

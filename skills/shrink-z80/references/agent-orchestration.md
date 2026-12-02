@@ -7,7 +7,10 @@ promotion, ranking, and the final report.
 ## Workflow Boundary
 
 `$workflow` owns effort selection, capacity, model profiles, spawning, failure
-handling, and integration review. This reference supplies only Z80 size lanes
+handling, and integration review. Under `$workflow`, `medium` routes stay inline
+without spawning workers, `heavy` starts at most two parallel lanes by default,
+and worker briefs and upward reports (`<=250` words) follow the workflow
+contract. This reference supplies only Z80 size lanes
 and their evidence contracts. Give selected lane briefs to the workflow control
 plan; do not recreate a second router here.
 
@@ -25,8 +28,9 @@ Choose from preflight evidence rather than launching a fixed roster.
 | `micro-tail` | only when the user names `micro`, `dedup` or `blackbelt` |
 
 The main agent runs deterministic scripts once and keeps the map/freshness
-ledger. An adaptive `Deep` scan normally assigns the two or three lanes with
-the largest observable payload, not every lane; it must record other applicable
+ledger. An adaptive `Deep` scan normally assigns at most two parallel lanes by
+default (expanding only when clear independent leverage demands it), with the
+largest observable payload, not every lane; it must record other applicable
 lanes as skipped with a reason. An explicitly broad, exhaustive, or `diverge`
 pass overrides that optimization and covers every applicable high-yield lane,
 or reports the pass incomplete.

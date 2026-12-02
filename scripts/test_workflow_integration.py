@@ -90,7 +90,7 @@ class WorkflowIntegrationTest(unittest.TestCase):
             "at least two concrete, bounded, independent workstreams",
             combined,
         )
-        self.assertIn("| `gpt-6.1-sol` | `max` |", roles)
+        self.assertIn("| `gpt-6.1-sol` | `medium` |", roles)
         self.assertEqual(roles.count("| `gpt-6.1-sol` | `high` |"), 2)
         self.assertIn("| `gpt-6.1-sol` | `xhigh` |", roles)
         self.assertNotIn("sol_executor", combined)

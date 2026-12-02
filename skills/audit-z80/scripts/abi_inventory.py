@@ -7,7 +7,7 @@ from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(COMMON_SCRIPTS))
+    sys.path.append(str(COMMON_SCRIPTS))
 
 from scan_common import (  # noqa: E402
     DIST_DIRS,
@@ -15,6 +15,8 @@ from scan_common import (  # noqa: E402
     GENERATED_DIRS,
     HOST_ONLY_DIRS,
     directive_symbols,
+    strip_c_comments,
+    strip_line_comment,
 )
 
 TEXT_EXTS = {".asm", ".c", ".h", ".i", ".inc", ".s"}
@@ -24,15 +26,19 @@ SKIP_DIRS = EXCLUDE_DIRS | GENERATED_DIRS | DIST_DIRS | HOST_ONLY_DIRS
 MAX_BYTES = 2_000_000
 DIRECT_CALLCONV_RE = re.compile(r"__z88dk_callee|__z88dk_fastcall|__naked|__smallc|__sdcccall\s*\(\s*[01]\s*\)")
 DEFINE_CONV_RE = re.compile(r"^\s*#\s*define\s+(\w+)\b.*(__z88dk_callee|__z88dk_fastcall|__naked|__smallc|__sdcccall\s*\(\s*[01]\s*\))")
-FUNC_HEAD_RE = re.compile(r"\b(?P<name>[A-Za-z_]\w+)\s*\((?P<args>[^()]*)\)\s*(?P<tail>[^;{}]*)\s*(?P<kind>[;{])")
+FUNC_HEAD_RE = re.compile(
+    r"\b(?P<name>[A-Za-z_]\w*)\s*\((?P<args>(?:[^()]|\([^()]*\))*)\)\s*(?P<tail>[^;{}]*)\s*(?P<kind>[;{])"
+)
 PUBLIC_RE = re.compile(r"^\s*(?:PUBLIC|GLOBAL|XDEF|EXPORT|\.globl)\s+(.+)", re.IGNORECASE)
 EXTERN_RE = re.compile(r"^\s*(?:EXTERN|XREF|\.extern)\s+(.+)", re.IGNORECASE)
 LABEL_RE = re.compile(r"^([A-Za-z_.$?@][\w.$?@]*):(?:\s|$)")
-RET_N_RE = re.compile(r"\bret\s+(\d+)\b", re.IGNORECASE)
-STACK_CLEAN_RE = re.compile(r"\b(pop\s+af|inc\s+sp|dec\s+sp|add\s+sp)\b", re.IGNORECASE)
+STACK_CLEAN_RE = re.compile(
+    r"\b(?:pop\s+af|inc\s+sp|dec\s+sp|add\s+(?:hl|ix|iy)\s*,\s*sp|ld\s+sp\s*,\s*hl)\b",
+    re.IGNORECASE,
+)
 ALIAS_RE = re.compile(r"^\s*(?:defc\s+)?([A-Za-z_.$?@][\w.$?@]*)\s*=\s*([A-Za-z_.$?@][\w.$?@]*)", re.IGNORECASE)
 TYPE_HINT_RE = re.compile(r"\b(void|char|unsigned|signed|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t|int|long|bool|size_t|[A-Za-z_]\w+\s*\*)\b")
-CONTROL_NAMES = {"if", "for", "while", "switch", "return", "sizeof"}
+CONTROL_NAMES = {"if", "else", "for", "while", "switch", "return", "sizeof"}
 EXPR_PREFIX_RE = re.compile(r"(?:=|\+=|-=|/=|%=|==|!=|<=|>=|&&|\|\||\[|\]|->|\.)")
 
 
@@ -65,15 +71,19 @@ def files(root: Path) -> tuple[list[Path], list[Path]]:
 def logical_c_records(lines: list[str]):
     buf: list[str] = []
     start = 1
-    for lineno, line in enumerate(lines, start=1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith(("//", "/*", "*", "#")):
+    in_block = False
+    for lineno, raw in enumerate(lines, start=1):
+        code, in_block = strip_c_comments(raw, in_block)
+        stripped = code.strip()
+        if not stripped or stripped.startswith("#"):
             continue
         if not buf:
             start = lineno
         buf.append(stripped)
         if ";" in stripped or "{" in stripped:
             yield start, " ".join(buf)
+            buf = []
+        elif "}" in stripped:
             buf = []
 
 
@@ -131,7 +141,7 @@ def main() -> int:
 
     print(f"root: {root}")
     print(f"files_scanned: {len(all_files)}")
-    print("dirs_scanned: .")
+    print(f"dirs_scanned: {rel(root, root.parent if root.is_file() else root)}")
     print("dirs_skipped: " + ", ".join(sorted(SKIP_DIRS)))
     print("files_skipped_too_large: " + (str(len(too_large)) if too_large else "0"))
     for path in too_large[:20]:
@@ -179,19 +189,22 @@ def main() -> int:
         lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
         current_label = "(file-scope)"
         for lineno, line in enumerate(lines, start=1):
-            label = LABEL_RE.match(line.strip())
+            code = strip_line_comment(line).strip()
+            if not code:
+                continue
+            label = LABEL_RE.match(code)
             if label:
                 current_label = label.group(1)
-            for symbol in directive_symbols(line, PUBLIC_RE):
+            for symbol in directive_symbols(code, PUBLIC_RE):
                 exports.append(f"{symbol} <- {rel(path, root)}:{lineno}")
                 asm_exports[symbol] = f"{rel(path, root)}:{lineno}"
-            for symbol in directive_symbols(line, EXTERN_RE):
+            for symbol in directive_symbols(code, EXTERN_RE):
                 imports.append(f"{symbol} <- {rel(path, root)}:{lineno}")
                 asm_imports.append(symbol)
-            alias = ALIAS_RE.search(line)
+            alias = ALIAS_RE.search(code)
             if alias:
                 aliases[alias.group(1)] = alias.group(2)
-            if RET_N_RE.search(line) or STACK_CLEAN_RE.search(line):
+            if STACK_CLEAN_RE.search(code):
                 stack_cleanup_hints.append(f"{rel(path, root)}:{lineno}: {current_label}: {line.strip()}")
     print("\n".join(exports[:80]) if exports else "none")
 
@@ -216,8 +229,12 @@ def main() -> int:
             candidates.append(f"ASM export without parsed C declaration (parser-limited): {name} <- {where}")
     for name, decls in sorted(c_decls.items()):
         if any("default/unmarked" not in item for item in decls):
-            asm_names = {name, f"_{name}", f"_{name}_callee"}
-            if not any(candidate in asm_exports for candidate in asm_names):
+            asm_names = (name, f"_{name}", f"_{name}_callee", f"asm_{name}")
+            paired = any(
+                candidate in asm_exports or (candidate in aliases and aliases[candidate] in asm_exports)
+                for candidate in asm_names
+            )
+            if not paired:
                 candidates.append(f"Special-convention C declaration without parsed ASM export (may be C-only or macro-generated): {best_decl(decls)}")
     print("\n".join(candidates[:120]) if candidates else "none")
 

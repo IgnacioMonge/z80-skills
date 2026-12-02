@@ -21,7 +21,7 @@ External leads remain `ESTIMADO` or `REQUIERE BUILD`; only current local
 counts/builds establish `EXACTO`.
 
 For *Coding the Impossible* / `oisee/antique-toy`, use the
-[source assessment](../../audit-z80/references/antique-toy-review.md) before
+[source assessment](../../optimize-z80/references/antique-toy-review.md) before
 transferring generators, lookup tables or compression recipes. Count seeds,
 alignment, inverse transforms and generated runtime storage; tiny source or
 packed data alone does not prove a smaller resident program.
@@ -32,6 +32,6 @@ for reversible transforms, decoder identity and chunked streams; compare them
 with existing decoder/generator shares before choosing a new representation.
 
 For Zeda's *Z80 Optimized Routines* or baze's *Z80 Bits*, use the
-[corpora review](../../audit-z80/references/z80-routine-corpora-review.md):
+[corpora review](../../optimize-z80/references/z80-routine-corpora-review.md):
 it gives measured byte sizes for checked kernels and the size side of each
 speed tradeoff, such as the 16-byte looped /3. Check per-file reuse terms.

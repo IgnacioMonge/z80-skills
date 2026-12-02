@@ -77,5 +77,34 @@ class PreflightTest(unittest.TestCase):
             by_name = {row["name"]: row["size_est"] for row in payload["top"]}
             self.assertEqual(by_name, {"_last_big": 0x100, "_first": 0x40})
 
+    def test_release_maintainability_surfaces_in_policy_rejects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+            (root / "z80opt.toml").write_text(
+                'target = "zx-spectrum"\n\n[constraints]\nmaintainability = "release"\n',
+                encoding="utf-8",
+            )
+            data = json.loads(subprocess.check_output([sys.executable, str(MODULE), str(root), "--json"], text=True))
+            for tag in ("interrupt_windows", "smc", "sp_abuse", "undocumented"):
+                self.assertIn(tag, data["policy_rejects"])
+
+    def test_avoids_substring_false_positives_and_src_asm_generated_misclassification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "next_frame.c").write_text("int respect = x+3;\n", encoding="utf-8")
+            (root / "src" / "fast.asm").write_text("nop\n", encoding="utf-8")
+            (root / "build").mkdir()
+            snap = root / "build" / "game.sna"
+            snap.write_bytes(b"\x00" * 16)
+            data = json.loads(subprocess.check_output([sys.executable, str(MODULE), str(root), "--json"], text=True))
+            self.assertEqual(data["target"]["target"], "unknown")
+            self.assertNotIn("128k-family", data["hardware_hints"])
+            self.assertNotIn("transport-io", data["profile_hints"])
+            self.assertEqual(data["artifacts"]["generated_asm"], [])
+            self.assertEqual(data["freshness"]["newest_artifact"], "build/game.sna")
+
+
 if __name__ == "__main__":
     unittest.main()

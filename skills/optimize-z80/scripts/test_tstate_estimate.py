@@ -209,5 +209,34 @@ class TstateEstimateTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(estimate(*clean(source)), expected)
 
+    def test_rejects_illegal_forms_and_supports_push_imm_and_1op_alu(self):
+        self.assertEqual(estimate(*clean("push $1234")), 23)
+        self.assertEqual(estimate(*clean("add (ix+1)")), 19)
+        self.assertEqual(estimate(*clean("adc (hl)")), 7)
+        self.assertEqual(estimate(*clean("sbc 5")), 7)
+        self.assertEqual(estimate(*clean("ld a,(arr_ix+1)")), 13)
+        for bad in ("ld bc,hl", "ld ix,hl", "ld b,(nn)", "adc ix,bc", "add de,bc", "jr pe,loop"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(estimate(*clean(bad)))
+
+    def test_listing_stripping_colon_splitting_and_audit_annotations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lst = Path(tmp) / "out.lst"
+            lst.write_text(
+                "  10  8000  00 3E 05  loop: nop : ld a,5\n"
+                "  11  8003  CD 10 80  call target\n",
+                encoding="utf-8",
+            )
+            out = subprocess.check_output([sys.executable, str(MODULE), str(lst)], text=True)
+            self.assertIn("estimated_static_tstates_single_pass: 28", out)
+        res = self.run_audit(
+            "call m ; 17T\n"
+            "ldir ; 21/16T\n"
+            "nop ; advance for next cycle\n"
+        )
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertEqual(res.stdout.count("match:"), 2)
+        self.assertNotIn("unknown:", res.stdout)
+
 if __name__ == "__main__":
     unittest.main()

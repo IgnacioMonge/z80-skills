@@ -27,7 +27,7 @@ coverage never means a technique is proven faster in the current project.
 | Iterative division by 2^N-1 and 2^N+1 | Developed | [Iterative division](arithmetic.md#iterative-division-near-powers-of-two); exact preload/pass count per width, no remainder, 16-bit speed crossover |
 | Signed saturating narrowing | Developed | [Narrowing](arithmetic.md#signed-narrowing-with-saturation); clamp semantics and Z exactness contract only |
 | Galois LFSR steps | Developed | [LFSR](demoscene-math.md#galois-lfsr-steps); period only, adjacent correlation, zero state |
-| External square-root, modulo-3, /3 and decimal kernels | Mentioned | [Corpora review](../../audit-z80/references/z80-routine-corpora-review.md#verified-kernels); checked at pinned revisions, per-file terms and local proof still required |
+| External square-root, modulo-3, /3 and decimal kernels | Mentioned | [Corpora review](z80-routine-corpora-review.md#verified-kernels); checked at pinned revisions, per-file terms and local proof still required |
 | Incremental stepping and fixed point | Developed | [Incremental math](arithmetic.md#incremental-coordinates-and-error-accumulators); rounding and drift |
 | Small-domain, nibble and symmetry tables | Developed | [Lookup tradeoffs](arithmetic.md#small-domain-and-decomposed-lookup-tables); decomposition proof |
 | SMC, shadow registers, stack fill, indirect dispatch | Developed | [Core techniques](z80-techniques.md); existing policy/ABI gates |
@@ -79,14 +79,14 @@ project review should also consider deleting work or changing the algorithm
 before selecting assembly mechanisms. Follow [external research](external-research.md)
 when the next material gap can affect the decision.
 
-The [Antique Toy review](../../audit-z80/references/antique-toy-review.md)
+The [Antique Toy review](antique-toy-review.md)
 (2026-10-19, pinned revision) covers 23 English chapters, 16 appendices and
 companion tools. Its six optional references develop the additional families
 above while excluding incorrect snippets and unsupported timing/optimality
 claims. They do not add optimized audio kernels, Next DMA recipes or a complete
 game/raster engine.
 
-The [routine-corpora review](../../audit-z80/references/z80-routine-corpora-review.md)
+The [routine-corpora review](z80-routine-corpora-review.md)
 (2026-10-22, pinned revisions) covers Zeda's and baze's collections and their
 linked pages. It adds the loop, division, narrowing and LFSR entries above
 with original examples and bundled tests, records two contract errors in the

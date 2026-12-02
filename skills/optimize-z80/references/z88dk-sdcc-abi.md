@@ -20,7 +20,8 @@ If any of these are unknown, downgrade the candidate.
 
 A convention or boundary change is scored on the whole linked program, never on
 the callee alone: SDCC frequently fattens each callsite to satisfy the new
-contract. Compute `net = callee_delta - sum(callsite_deltas)` from map/listing
+contract. Compute signed byte delta `net = callee_delta + sum(callsite_deltas)`
+(equivalently, `callee_saved - sum(callsite_growth)`) from map/listing
 of the same build, and state the callsite count in the candidate. Field data
 point: a fastcall promotion with 11 callsites shrank the callee substantially
 but delivered only 5 net bytes. Generic dispatch layers (event/action structs,

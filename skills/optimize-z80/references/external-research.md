@@ -18,7 +18,7 @@ Search by affected zone:
 - hardware: model matrices, emulator tests, captures, paging/ROM effects.
 
 For demoscene material from *Coding the Impossible* / `oisee/antique-toy`, start
-with the [source assessment](../../audit-z80/references/antique-toy-review.md)
+with the [source assessment](antique-toy-review.md)
 and load only the matching extracted technique family:
 [math](demoscene-math.md), [generated rendering](generated-rendering.md),
 [simulation/collision](simulation-and-collision.md),
@@ -29,7 +29,7 @@ or correctness.
 
 For Zeda's *Z80 Optimized Routines*, baze's *Z80 Bits* or the WikiTI and
 Z80 Heaven trick pages, start with the
-[corpora review](../../audit-z80/references/z80-routine-corpora-review.md).
+[corpora review](z80-routine-corpora-review.md).
 It records which kernels ran over their full domain, which printed contracts
 failed, and each file's reuse terms. Source cycle comments are not measurements.
 

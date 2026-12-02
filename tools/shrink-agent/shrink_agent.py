@@ -31,6 +31,7 @@ import tomllib
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Sequence
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -246,24 +247,36 @@ class Worktree:
     def revert(self) -> None:
         self._guard()
         git(self.path, "reset", "-q", "--hard", "HEAD")
-        git(self.path, "clean", "-fdq")
+        git(self.path, "clean", "-fdxq")
 
-    def commit(self, message: str) -> str:
+    def commit(self, message: str, files: Sequence[str] | None = None) -> str:
         self._guard()
-        git(self.path, "add", "-A")
+        if files is not None:
+            unique = sorted(set(files))
+            if not unique:
+                raise RuntimeError("refusing to commit without changed files")
+            git(self.path, "add", "--", *unique)
+        else:
+            git(self.path, "add", "-A")
         git(self.path, "commit", "-q", "-m", message)
         return git(self.path, "rev-parse", "--short", "HEAD")
 
     def accepted(self) -> int:
         return int(git(self.project, "rev-list", "--count", f"{self.base}..{self.branch}"))
 
-    def remove(self, keep: bool) -> None:
+    def remove(self, keep: bool) -> bool:
         if keep:
-            return
-        git(self.project, "worktree", "remove", "--force", str(self.path), check=False)
-        git(self.project, "worktree", "prune", check=False)
+            return True
+        ok = True
+        cp_wt = run(["git", "worktree", "remove", "--force", str(self.path)], self.project)
+        if cp_wt.returncode != 0:
+            ok = False
+        run(["git", "worktree", "prune"], self.project)
         if self.accepted() == 0:
-            git(self.project, "branch", "-D", self.branch, check=False)
+            cp_br = run(["git", "branch", "-D", self.branch], self.project)
+            if cp_br.returncode != 0:
+                ok = False
+        return ok
 
 
 # ---------------------------------------------------------------- build/measure
@@ -332,7 +345,11 @@ def missing_targets(cfg: Config, res: dict[str, TargetResult]) -> list[str]:
 
 def run_tests(cfg: Config, wt: Path, python: str) -> str:
     for cmd in cfg.tests:
-        cp = run(cmd.replace("{python}", python), wt, timeout=cfg.build_timeout, shell=True)
+        resolved = cmd.replace("{python}", python)
+        try:
+            cp = run(resolved, wt, timeout=cfg.build_timeout, shell=True)
+        except subprocess.TimeoutExpired:
+            return f"test timed out after {cfg.build_timeout}s: {cmd}"
         if cp.returncode != 0:
             return f"test failed: {cmd}\n" + "\n".join((cp.stdout + cp.stderr).strip().splitlines()[-30:])
     return ""
@@ -398,6 +415,10 @@ def asm_span(lines: list[str], line_no: int, next_lines: list[int]) -> tuple[int
         start -= 1
     later = [n for n in next_lines if n > line_no]
     end = (min(later) - 2) if later else len(lines) - 1
+    for j in range(start + 1, end + 1):
+        if re.match(r"^\s*SECTION\b", lines[j], re.I):
+            end = j - 1
+            break
     while end > start and lines[end].lstrip().startswith(";"):
         end -= 1  # trailing comment block belongs to the next routine
     return start, end
@@ -418,10 +439,12 @@ def excerpt(cfg: Config, wt: Path, r: mapfile.Routine, all_routines: list[mapfil
 def disassemble(t: Target, res: TargetResult, r: mapfile.Routine) -> str:
     if not res.binary_path or not res.map_path or not shutil.which("z88dk-dis"):
         return ""
-    syms = [s for s in mapfile.parse_map(res.map_path) if s.name == r.symbol]
-    if not syms:
-        return ""
-    addr = syms[0].addr
+    addr = r.addr
+    if addr <= 0:
+        syms = [s for s in mapfile.parse_map(res.map_path) if s.name == r.symbol]
+        if not syms:
+            return ""
+        addr = syms[0].addr
     cp = run(
         ["z88dk-dis", "-mz80", "-o", hex(t.origin), "-s", hex(addr), "-e", hex(addr + r.size), str(res.binary_path)],
         res.binary_path.parent,
@@ -430,11 +453,31 @@ def disassemble(t: Target, res: TargetResult, r: mapfile.Routine) -> str:
     return "\n".join(out[:300]) if cp.returncode == 0 else ""
 
 
+def _glob_match(rel: str, pattern: str) -> bool:
+    """Path-segment-aware glob: '*' and '?' stay within one directory; '**' spans segments."""
+    rel_parts = [p for p in rel.split("/") if p]
+    pat_parts = [p for p in pattern.replace("\\", "/").split("/") if p]
+
+    def _match(ri: int, pi: int) -> bool:
+        if pi == len(pat_parts):
+            return ri == len(rel_parts)
+        seg = pat_parts[pi]
+        if seg == "**":
+            return _match(ri, pi + 1) or (ri < len(rel_parts) and _match(ri + 1, pi))
+        if ri == len(rel_parts):
+            return False
+        if fnmatch.fnmatchcase(rel_parts[ri], seg):
+            return _match(ri + 1, pi + 1)
+        return False
+
+    return _match(0, 0)
+
+
 def editable(cfg: Config, rel: str) -> bool:
     rel = rel.replace("\\", "/")
-    if rel.startswith("/") or ".." in Path(rel).parts or ":" in rel:
+    if not rel or rel.startswith("/") or ".." in Path(rel).parts or ":" in rel:
         return False
-    return any(fnmatch.fnmatch(rel, g) for g in cfg.editable)
+    return any(_glob_match(rel, g) for g in cfg.editable)
 
 
 def apply_edits(cfg: Config, wt: Path, edits: list[dict]) -> tuple[str, str]:
@@ -444,6 +487,7 @@ def apply_edits(cfg: Config, wt: Path, edits: list[dict]) -> tuple[str, str]:
     """
     if not edits:
         return "", "no edits supplied"
+    wt_root = wt.resolve()
     originals: dict[str, str] = {}
     current: dict[str, str] = {}
     newline: dict[str, str] = {}
@@ -452,7 +496,15 @@ def apply_edits(cfg: Config, wt: Path, edits: list[dict]) -> tuple[str, str]:
         if not editable(cfg, rel):
             return "", f"file not editable: {rel}"
         path = wt / rel
-        if not path.is_file():
+        if path.is_symlink():
+            return "", f"file escapes worktree (symlink): {rel}"
+        try:
+            resolved = path.resolve(strict=True)
+        except OSError:
+            return "", f"file not found: {rel}"
+        if not resolved.is_relative_to(wt_root):
+            return "", f"file escapes worktree: {rel}"
+        if not resolved.is_file():
             return "", f"file not found: {rel}"
         if rel not in current:
             raw = path.read_bytes().decode("utf-8", errors="surrogateescape")
@@ -503,9 +555,17 @@ class LLMAgent:
 
     def feedback(self, text: str) -> dict:
         call = self._pending
+        extra_ids = [
+            b["id"]
+            for b in call.assistant_content
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") and b.get("id") != call.tool_use_id
+        ]
+        results = [{"type": "tool_result", "tool_use_id": call.tool_use_id, "content": text}]
+        for extra_id in extra_ids:
+            results.append({"type": "tool_result", "tool_use_id": extra_id, "content": "Ignored: only one tool call per turn is processed.", "is_error": True})
         self.messages += [
             {"role": "assistant", "content": call.assistant_content},
-            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call.tool_use_id, "content": text}]},
+            {"role": "user", "content": results},
         ]
         return self._ask()
 
@@ -580,14 +640,14 @@ def fmt_sizes(sizes: dict[str, int]) -> str:
     return ", ".join(f"{k} {v}" for k, v in sizes.items())
 
 
-def candidate_queue(cfg: Config, rs: list[mapfile.Routine], attempts: dict[str, int], only: list[str]) -> list[mapfile.Routine]:
+def candidate_queue(cfg: Config, rs: list[mapfile.Routine], attempts: dict[tuple[str, str], int], only: list[str]) -> list[mapfile.Routine]:
     out = []
     for r in rs:
         if only and r.name not in only:
             continue
         if r.size < cfg.min_routine_size or r.name in cfg.exclude_routines:
             continue
-        if not editable(cfg, r.file) or attempts.get(r.name, 0) >= cfg.max_attempts_per_routine:
+        if not editable(cfg, r.file) or attempts.get((r.file, r.name), 0) >= cfg.max_attempts_per_routine:
             continue
         out.append(r)
     return out
@@ -623,7 +683,7 @@ def promote(cache: Path, new: dict[str, TargetResult]) -> dict[str, TargetResult
     shutil.rmtree(base, ignore_errors=True)
     cand.rename(base)
     return {
-        k: TargetResult(v.ok, v.size, v.error, base / k / "out.map", (base / k / "out.bin") if v.binary_path else None)
+        k: TargetResult(v.ok, v.size, v.error, (base / k / "out.map") if v.map_path else None, (base / k / "out.bin") if v.binary_path else None)
         for k, v in new.items()
     }
 
@@ -673,7 +733,7 @@ def source_path(cfg: Config, map_rel: str, r: mapfile.Routine, wt: Path | None =
 
 
 def definition_line(cfg: Config, wt: Path, r: mapfile.Routine) -> mapfile.Routine:
-    """Trust the map line only if it names the function; otherwise find the definition (SDCC maps).
+    """Trust the map line only if it defines the function; otherwise find the definition (SDCC maps).
 
     The map names the translation unit, so a function compiled through an #include of another
     file is searched in that file's quoted includes next, then in every other source under the tree.
@@ -684,13 +744,20 @@ def definition_line(cfg: Config, wt: Path, r: mapfile.Routine) -> mapfile.Routin
         return r
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
-    if 0 < r.line <= len(lines) and r.name in lines[r.line - 1]:
-        return r
+    if 0 < r.line <= len(lines):
+        state = {"block": False}
+        clean_line = _strip_code(lines[r.line - 1], state)
+        if re.search(rf"\b{re.escape(r.name)}\s*\(", clean_line) and _find_definition(lines[r.line - 1 : r.line + 20], r.name) == 1:
+            return r
     line = _find_definition(lines, r.name)
     if line:
         return dataclasses.replace(r, line=line)
     included = [path.parent / inc for inc in re.findall(r'#\s*include\s+"([^"]+)"', text)]
-    others = sorted(p for p in wt.rglob("*") if p.suffix.lower() in SOURCE_SUFFIXES and "build" not in p.parts)
+    skip_dirs = {".git", "build", "tests", "test", "__pycache__", ".venv", "venv"}
+    others = sorted(
+        p for p in wt.rglob("*")
+        if p.is_file() and p.suffix.lower() in SOURCE_SUFFIXES and not (set(p.relative_to(wt).parts) & skip_dirs)
+    )
     for other in included + others:
         if not other.is_file() or other == path:
             continue
@@ -705,9 +772,13 @@ def _find_definition(lines: list[str], name: str) -> int:
     state = {"block": False}
     code = [_strip_code(line, state) for line in lines]
     pattern = re.compile(rf"\b{re.escape(name)}\s*\(")
+    control_prefix = re.compile(r"\b(?:if|while|for|switch|return|sizeof)\s*\([^)]*$")
     for i, line in enumerate(code):
         m = pattern.search(line)
         if not m:
+            continue
+        prefix = line[:m.start()]
+        if control_prefix.search(prefix) or re.search(r"(?:->|\.|[=(,!&|?:])\s*$", prefix):
             continue
         rest = line[m.end():]
         for j in range(i, min(i + 20, len(code))):
@@ -777,8 +848,10 @@ def main(argv: list[str] | None = None) -> int:
     log.event(kind="start", project=str(cfg.root), base=wt.base, branch=wt.branch, args=vars(args) | {"config": str(args.config), "env": "<hidden>", "runs_dir": str(args.runs_dir), "mock_script": str(args.mock_script)})
 
     accepted_total = 0
+    accepted_summed = 0
     stop_reason = "iterations done"
     exit_code = 0
+    wt_cleaned = True
     try:
         cache = run_dir / "cache"
         res = build_all(cfg, wt.path, cache / "base", python)
@@ -795,8 +868,8 @@ def main(argv: list[str] | None = None) -> int:
         for t in cfg.targets:
             if t.maps and not any(wt.path.glob(t.maps)):
                 log.line(f"warning: no maps match {t.maps}; those routines are guarded, not proposed")
-        attempts: dict[str, int] = {}
-        history: dict[str, list[str]] = {}
+        attempts: dict[tuple[str, str], int] = {}
+        history: dict[tuple[str, str], list[str]] = {}
         queue = candidate_queue(cfg, rs, attempts, args.routine)
         log.line(f"{len(queue)} candidate routines; largest: " + ", ".join(f"{r.name} {r.size}B" for r in queue[:8]))
         if not queue and rs:
@@ -828,7 +901,8 @@ def main(argv: list[str] | None = None) -> int:
                 stop_reason = f"{failures} consecutive failures"
                 break
             r = queue[0]
-            attempts[r.name] = attempts.get(r.name, 0) + 1
+            rkey = (r.file, r.name)
+            attempts[rkey] = attempts.get(rkey, 0) + 1
             spent0 = agent.spent
             try:
                 src = excerpt(cfg, wt.path, r, rs)
@@ -839,17 +913,19 @@ def main(argv: list[str] | None = None) -> int:
             dis = disasm_for(cfg, res, r)
             outcome, detail = "DECLINE", ""
             try:
-                proposal = agent.start(proposal_prompt(cfg, r, src, dis, sizes, history.get(r.name, [])))
+                proposal = agent.start(proposal_prompt(cfg, r, src, dis, sizes, history.get(rkey, [])))
                 for rnd in range(1, cfg.max_rounds + 1):
                     log.event(kind="proposal", routine=r.name, round=rnd, proposal=proposal)
                     if proposal.get("decision") != "edit":
                         outcome, detail = "DECLINE", proposal.get("analysis", "")[:200]
                         break
-                    diff, err = apply_edits(cfg, wt.path, proposal.get("edits", []))
+                    edits = proposal.get("edits", [])
+                    diff, err = apply_edits(cfg, wt.path, edits)
                     feedback = ""
                     if err:
                         outcome, detail, feedback = "BADEDIT", err, f"Edit not applied: {err}. Re-read the source and resubmit, or decline."
                     else:
+                        shutil.rmtree(cache / "cand", ignore_errors=True)
                         new = build_all(cfg, wt.path, cache / "cand", python)
                         failed = [k for k, v in new.items() if not v.ok]
                         changed = {k for k, v in new.items() if v.ok} != set(sizes)
@@ -862,6 +938,7 @@ def main(argv: list[str] | None = None) -> int:
                             new_sizes = {k: v.size for k, v in new.items()}
                             deltas = {k: new_sizes[k] - sizes[k] for k in sizes}
                             total = sum(deltas.values())
+                            primary_delta = deltas.get(cfg.targets[0].name, total)
                             dtxt = ", ".join(f"{k} {v:+d}" for k, v in deltas.items())
                             if total >= 0 or any(v > 0 for v in deltas.values()):
                                 outcome, detail = "NOGAIN", dtxt
@@ -870,6 +947,9 @@ def main(argv: list[str] | None = None) -> int:
                                 test_err = run_tests(cfg, wt.path, python)
                                 if test_err:
                                     outcome, detail, feedback = "TESTFAIL", test_err.splitlines()[0], test_err
+                                elif agent.spent >= args.max_usd:
+                                    outcome, detail = "BUDGET", f"budget reached before review (${agent.spent:.2f})"
+                                    break
                                 else:
                                     verdict = agent.review(review_prompt(r, src, diff, proposal.get("analysis", ""), dtxt))
                                     log.event(kind="review", routine=r.name, verdict=verdict)
@@ -886,17 +966,19 @@ def main(argv: list[str] | None = None) -> int:
                                             f"{proposal.get('analysis', '').strip()[:1500]}\n\n"
                                             f"Shrink-Agent-Model: {cfg.proposer_model}\n"
                                         )
-                                        sha = wt.commit(msg)
+                                        changed_files = [str(ed["file"]).replace("\\", "/") for ed in edits]
+                                        sha = wt.commit(msg, changed_files)
                                         sizes, res = new_sizes, promote(cache, new)
                                         rs = primary_routines(cfg, res, wt.path)
-                                        accepted_total += -total
+                                        accepted_summed += -total
+                                        accepted_total += -primary_delta if len(deltas) > 1 else -total
                                         outcome, detail = "ACCEPT", f"{dtxt} commit {sha}"
                                         break
                     wt.revert()
                     if rnd < cfg.max_rounds and feedback:
                         if agent.spent >= args.max_usd:
                             break
-                        history.setdefault(r.name, []).append(f"{outcome}: {detail}")
+                        history.setdefault(rkey, []).append(f"{outcome}: {detail}")
                         proposal = agent.feedback(feedback)
                         continue
                     break
@@ -906,13 +988,18 @@ def main(argv: list[str] | None = None) -> int:
                 outcome, detail = "ERROR", f"{type(exc).__name__}: {exc}"[:200]
                 log.event(kind="error", routine=r.name, error=repr(exc))
             if outcome != "ACCEPT":
-                history.setdefault(r.name, []).append(f"{outcome}: {detail}")
+                history.setdefault(rkey, []).append(f"{outcome}: {detail}")
                 wt.revert()
             failures = 0 if outcome == "ACCEPT" else failures + 1
             cost = agent.spent - spent0
+            saved_txt = (
+                f"saved {accepted_total}B primary ({accepted_summed}B summed)"
+                if len(sizes) > 1
+                else f"saved {accepted_total}B total"
+            )
             log.line(
                 f"[{it:03d}] {r.name:24s} {r.size:5d}B  {outcome:8s} {detail[:90]}  "
-                f"${cost:.2f}  saved {accepted_total}B total  spent ${agent.spent:.2f}"
+                f"${cost:.2f}  {saved_txt}  spent ${agent.spent:.2f}"
             )
             log.event(kind="result", routine=r.name, outcome=outcome, detail=detail, cost=cost, sizes=sizes)
     except ApiFatal as exc:
@@ -931,15 +1018,24 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:  # noqa: BLE001 - best effort before removal
             pass
         n = wt.accepted()
-        wt.remove(args.keep_worktree)
+        wt_cleaned = wt.remove(args.keep_worktree)
         if git(cfg.root, "status", "--porcelain") != primary_status:
             log.line("WARNING: primary checkout status changed during the run; inspect it.")
         spent = agent.spent if agent else 0.0
-        log.line(f"stop: {stop_reason}. accepted commits {n}, saved {accepted_total} bytes in total, spent ${spent:.2f}")
+        saved_summary = (
+            f"{accepted_total} primary bytes ({accepted_summed} summed across {len(sizes)} targets)"
+            if len(sizes) > 1
+            else f"{accepted_total} bytes in total"
+        )
+        log.line(f"stop: {stop_reason}. accepted commits {n}, saved {saved_summary}, spent ${spent:.2f}")
         if n:
             log.line(f"review: git -C \"{cfg.root}\" log --stat {wt.base[:7]}..{wt.branch}")
+        elif args.keep_worktree:
+            log.line("no accepted commits")
+        elif wt_cleaned:
+            log.line("no accepted commits; branch deleted")
         else:
-            log.line("no accepted commits; branch deleted" if not args.keep_worktree else "no accepted commits")
+            log.line(f"WARNING: no accepted commits; failed to clean worktree {wt.path} or delete branch {wt.branch}")
         tokens = getattr(getattr(agent, "claude", None), "tokens", {})
         for model, t in tokens.items():
             log.line(

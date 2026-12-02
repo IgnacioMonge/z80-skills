@@ -788,6 +788,37 @@ class CraftScanTest(unittest.TestCase):
         self.assertRegex(sec["summary"], r"changed_code_lines: c=[1-9]\d* ")
         self.assertIn("commits=", sec["hotspots"])
 
+    def test_hex_literals_local_dots_af_prime_and_labeled_vectors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "edge.asm").write_text(
+                "PUBLIC _tbl_entry0, _tbl_entry1, _af_user, _hex_arg_user\n"
+                "_tbl_entry0:\n    jp target_a\n"
+                "_tbl_entry1:\n    jp target_b\n"
+                "target_a:\n    ret\n"
+                "target_b:\n    ret\n"
+                "_af_user:\n    push bc\n    ex af, af' : call clobber\n    pop bc\n    ret\n"
+                "clobber:\n    ld bc, 1\n    ret\n"
+                "_hex_arg_user:\n    call hex_fn\n    call hex_fn\n    ret\n"
+                "hex_fn:\n    ld h, $0a\n    ld (sp_save), de\n    ret\n"
+                "dot_caller:\n    jr z, .done\n    nop\n.done:\n    ret\n"
+                "    IF 0\n    ELSE\n    ELIF 1\n    nop\n    ENDIF\n",
+                encoding="utf-8",
+            )
+            (root / "inline.c").write_text(
+                "void first(void) { __asm ld a, 1 : ld b, 2 __endasm; }\n"
+                "void second(void) {\n__asm\n    push hl\n    ld a, 1\n    pop hl\n__endasm;\n}\n",
+                encoding="utf-8",
+            )
+            out = self.run_scan(root)
+        sec = sections(out)
+        self.assertNotIn("_tbl_entry0", sec["asm-forwarder"])
+        self.assertNotIn("_tbl_entry1", sec["asm-forwarder"])
+        self.assertNotIn("_af_user", sec["asm-push-pop-unclobbered"])
+        self.assertNotIn("hex_fn(a)", sec["asm-constant-register-arg"])
+        self.assertIn("jr z,.done", sec["asm-jump-to-ret"])
+        self.assertIn("inline.c:4: push hl .. pop hl (line 6)", sec["asm-push-pop-unclobbered"])
+
 
 if __name__ == "__main__":
     unittest.main()

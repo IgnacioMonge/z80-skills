@@ -44,10 +44,10 @@ candidate improves the current application.
 
 | Active question | Reference | Delta relative to the existing catalogue |
 | --- | --- | --- |
-| Constant divisor near a power of two | [Arithmetic](../../optimize-z80/references/arithmetic.md) | Fixed-point recurrences for 2^N±1, exact pass counts and preloads, and a measured 16-bit crossover against a reciprocal-style kernel. |
-| Long loop that must keep A | [Loops and data](../../optimize-z80/references/loops-and-data.md) | Biased single-pair DJNZ counter with its silent range failure; CPI as pointer advance and BC test with flag and contention limits. |
-| Signed value narrowed to a byte | [Arithmetic](../../optimize-z80/references/arithmetic.md) | Sign-extension test for saturating 16→8 narrowing with a Z exactness result. |
-| Deterministic noise or sequencing | [Demoscene math](../../optimize-z80/references/demoscene-math.md) | Galois LFSR step, maximal tap bytes and correlation limits. |
+| Constant divisor near a power of two | [Arithmetic](arithmetic.md) | Fixed-point recurrences for 2^N±1, exact pass counts and preloads, and a measured 16-bit crossover against a reciprocal-style kernel. |
+| Long loop that must keep A | [Loops and data](loops-and-data.md) | Biased single-pair DJNZ counter with its silent range failure; CPI as pointer advance and BC test with flag and contention limits. |
+| Signed value narrowed to a byte | [Arithmetic](arithmetic.md) | Sign-extension test for saturating 16→8 narrowing with a Z exactness result. |
+| Deterministic noise or sequencing | [Demoscene math](demoscene-math.md) | Galois LFSR step, maximal tap bytes and correlation limits. |
 | Square root, modulo 3, /3, decimal output | This review, [verified kernels](#verified-kernels) | Externally written kernels checked over their full declared domain; no catalogue treatment. |
 
 None establishes a speed or size win in a consumer project. Existing ABI,
@@ -62,7 +62,7 @@ means it was not promoted; “not run” means read without execution.
 | --- | --- |
 | [mbaze: 16-bit loops](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/clever-16-bit-loops.md) | Extracted. The stated range 1..65281 and costs were reproduced; the out-of-range behavior was added. |
 | [mbaze: clearing AF](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/clearing-af.md) | Correct: `XOR A; LD B,A; INC B` leaves AF=$0000, including F bits 3/5, with B=1. Held as a one-off setup for the existing PUSH-fill row. |
-| [mbaze: signed multiplication](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/deferred-signed-multiplication.md) | Existing [signed correction](../../optimize-z80/references/demoscene-math.md#signed-correction-after-unsigned-multiplication); independent corroboration only. |
+| [mbaze: signed multiplication](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/deferred-signed-multiplication.md) | Existing [signed correction](demoscene-math.md#signed-correction-after-unsigned-multiplication); independent corroboration only. |
 | [mbaze: CRC-16](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/fast-crc-16.md) | Algorithm correct; output contract wrong ([below](#exclusions-and-counterexamples)). Held: no catalogue CRC kernel is needed; BridgeZX delegates CRC to its client. Its loop control supports the CPI entry. |
 | [mbaze: iterative division](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/iterative-fixed-point-division.md) | Extracted. All five listings are correct over their full domain. |
 | [mbaze: LFSR](https://github.com/mbaze/Z80-Bits/blob/60467d73ce814fec26c4c829816f299fb8a162b7/random-lfsr.md) | Extracted. Taps $2D are maximal at 8 and 16 bits; the plugin example uses $39. |
@@ -72,9 +72,9 @@ means it was not promoted; “not run” means read without execution.
 | Zeda `math/multiplication/` (18) | Not run; operand-distribution guidance already covers variant selection. |
 | Zeda `math/squareroot/` (10) | `sqrtHL_very_fastest` and `sqrtA_fastest` verified. |
 | Zeda `math/misc/` (14) | `HL_mod_3`, `A_mod_3` and the `cpHL` compare idiom verified. Fixed 8.8 log/ln/pow2 not run: no accuracy contract adopted. |
-| Zeda `math/rng/` (14) | `xorshift16` verified; `lfsr.z80` uses taps $2D. `rng8_very_very_fast` held: it mixes R, whose increments depend on the caller's path, conflicting with the [R contract](../../optimize-z80/references/z80-techniques.md#r-sampling-and-refresh). Others not run. |
+| Zeda `math/rng/` (14) | `xorshift16` verified; `lfsr.z80` uses taps $2D. `rng8_very_very_fast` held: it mixes R, whose increments depend on the caller's path, conflicting with the [R contract](z80-techniques.md#r-sampling-and-refresh). Others not run. |
 | Zeda `math/trig/`, `math/float/` | Not run; float notes point to z80float. |
-| Zeda `utility/` (10) | Remainder-entry LDI copy and IM2 setup are existing techniques. `stringlength` comments state the CPIR convention correctly. `diRestore` reads IFF2 once through `LD A,R`; the existing [IFF2 caveat](spectrum-hardware-esxdos.md) applies. |
+| Zeda `utility/` (10) | Remainder-entry LDI copy and IM2 setup are existing techniques. `stringlength` comments state the CPIR convention correctly. `diRestore` reads IFF2 once through `LD A,R`; the existing [IFF2 caveat](../../audit-z80/references/spectrum-hardware-esxdos.md) applies. |
 | Zeda `gfx/`, `search/`, `sort/`, `misc/` | Not run. Callback-based circle/line plotters do not change the absent rasterizer entry. |
 | Zeda `ti8x/` (96), `examples/` | Not transferable: TI LCD drivers, graph buffers, VAT and OS calls. |
 | [Z80 Bits, 2006](https://baze.sk/3sc/misc/z80bits.html) | Read, not run. Restoring multiply/divide/square root, square-table multiply, LCG generators, decimal/hex conversion and CRC-CCITT are existing families; the author marks the table-driven CRC untested. |
@@ -142,16 +142,7 @@ contention or interrupts.
 | mbaze listings | String length (four lengths, two B values), AF clear (three entry states), biased loop (seven N), five division listings, LFSR model and Z80 run, and CRC all behave as recorded above, including both contract errors. | CRC compared at one 9-byte vector (CRC-16/XMODEM check value $31C3, polynomial $1021) and one 4,096-byte block (polynomial $A2EB), each with matching and mismatching expected values. |
 | Zeda kernels | All eight entries in [verified kernels](#verified-kernels) pass. | Only those files were executed; transcription changed syntax, not instructions. |
 | Tap search | Six of 255 nonzero tap bytes give 16-bit maximal period; only $2D also gives 8-bit maximal period. | Host model of the left-shift Galois step. |
-| Division family | Pass counts and preload sets in the [arithmetic reference](../../optimize-z80/references/arithmetic.md) hold exhaustively for 8-bit and listed 16-bit widths. | Host model; the plugin's B/15 example is also run under z88dk-ticks. |
-
-### Plugin Integration Checks
-
-`scripts/validate_skills.py` passes all 11 skills. The optimize technique
-tests pass 16 tests, including the five new examples and two host models;
-mutating the B/15 preload or the narrowing clamp makes them fail. A link check
-resolves 88 local links/fragments in the changed documents and 19 pinned
-upstream paths. Skill frontmatter, invocation metadata and routing are
-unchanged; `git diff --check` passes.
+| Division family | Pass counts and preload sets in the [arithmetic reference](arithmetic.md) hold exhaustively for 8-bit and listed 16-bit widths. | Host model; the plugin's B/15 example is also run under z88dk-ticks. |
 
 ## Transfer Policy
 

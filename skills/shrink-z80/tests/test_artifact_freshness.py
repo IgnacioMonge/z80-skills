@@ -90,6 +90,33 @@ class FreshnessTests(unittest.TestCase):
         self.write("a/include/shared.h", "#define VALUE 1\n")
         self.assertIn("z/include/shared.h", self.check("app"))
 
+    def test_elif_branch_tracked_and_makefile_comment_include_ignored(self):
+        self.write("app/Makefile", "# include \"nonexistent.h\"\nall:\n")
+        self.write("extra/Makefile", "all:\n")
+        self.write(
+            "app/main.c",
+            "#if 0\n#include \"../extra/dead.h\"\n"
+            "#elif 1\n#include \"../extra/live_elif.h\"\n"
+            "#else\n#include \"../extra/dead_else.h\"\n#endif\n",
+        )
+        self.write("extra/live_elif.h", "#define X 1\n", 20)
+        self.write("extra/dead_else.h", "#define Y 2\n", 20)
+        out = self.check("app")
+        self.assertIn("STALE build/out.map", out)
+        # Make live_elif.h older than out.map while dead_else.h remains newer -> must be FRESH.
+        self.write("extra/live_elif.h", "#define X 1\n", 0)
+        out = self.check("app", expected=0)
+        self.assertIn("verdict: FRESH", out)
+
+    def test_missing_touched_does_not_fall_back_to_all_sources(self):
+        self.write("app/main.c", "int main(void) { return 0; }\n", 20)
+        cp = subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.root / "app"), "--touched", str(self.root / "app" / "missing.c")],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(cp.returncode, 0)
+        self.assertIn("touched_filter: 0 paths", cp.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

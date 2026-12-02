@@ -5,7 +5,7 @@ Default mode is **per-unit**: each artifact is judged against its package unit,
 shared sources without a separate unit marker, and declared dependencies.
 Independent marked units remain unrelated unless explicitly referenced.
 
-Use --global for the old behaviour (any source newer → all artifacts STALE).
+Use --mode global for the old behaviour (any source newer → all artifacts STALE).
 
 Exit codes:
   0 = all considered artifacts are fresh
@@ -137,7 +137,7 @@ def relevant_sources(
         owners = {unit.resolve(), scope_base.resolve()}
         pool = [s for s in sources if unit_root(s, scope_base).resolve() in owners]
     pool, unresolved = declared_sources(pool)
-    if touched:
+    if touched is not None:
         touched_res = {p.resolve() for p in touched}
         pool = [s for s in pool if s.resolve() in touched_res]
     return pool, unresolved
@@ -170,10 +170,11 @@ def declared_sources(sources: list[Path]) -> tuple[list[Path], set[str]]:
                     if directory not in include_dirs:
                         include_dirs.append(directory)
         for _, line in active_source_lines(source, lines):
-            include = re.match(r'''\s*(?:#\s*include|include|incbin|binary)\s*(["'<])([^"'>]+)["'>]''', line, re.I)
+            effective_line = line.split("#", 1)[0] if build_file else line
+            include = re.match(r'''\s*(?:#\s*include|include|incbin|binary)\s*(["'<])([^"'>]+)["'>]''', effective_line, re.I)
             refs = [include.group(2)] if include else []
             if build_file:
-                build_line = line.split("#", 1)[0]
+                build_line = effective_line
                 if source.name == "CMakeLists.txt":
                     build_line = build_line.replace("(", " ").replace(")", " ")
                 refs += [raw for raw in re.findall(r'''[^\s:=,"'<>;]+''', build_line)
@@ -317,8 +318,9 @@ def main() -> int:
         for source in sorted(staged_generated, key=str):
             print(f"  STAGED {rel_path(source, scope.base)} mtime={int(mtime(source))}")
         print(
-            "  note: declared generated sources followed by a same-unit artifact "
-            "do not stale earlier build stages; --mode global remains strict"
+            "  note: each artifact checks whether its own mtime is newer than declared "
+            "generated sources in the same unit; earlier-stage artifacts older than a "
+            "newer generated source remain STALE"
         )
 
     stale: list[tuple[Path, float, float, Path | None, Path]] = []
