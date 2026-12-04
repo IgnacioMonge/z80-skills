@@ -179,6 +179,60 @@ class WorkflowContextEfficiencyTest(unittest.TestCase):
         self.assertIn("foreach ($name in $SkillNames)", installer)
         self.assertIn("Do not copy", installer)
 
+    def test_gemini_install_creates_junction_and_replaces_copy(self) -> None:
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        if shell is None:
+            self.skipTest("PowerShell is unavailable")
+        gemini_installer = ROOT / "scripts" / "install-for-gemini.ps1"
+        self.assertTrue(gemini_installer.is_file())
+        with tempfile.TemporaryDirectory(prefix="z80-gemini-install-") as raw_tmp:
+            plugins_dir = Path(raw_tmp) / "plugins"
+            static_copy = plugins_dir / "z80-skills"
+            static_copy.mkdir(parents=True)
+            (static_copy / "gemini-extension.json").write_text('{"name":"z80-skills"}\n', encoding="utf-8")
+            marker = static_copy / "stale.txt"
+            marker.write_text("old\n", encoding="utf-8")
+
+            # Without -ReplaceCopy: real directory is preserved with warning.
+            res1 = subprocess.run(
+                [
+                    shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(gemini_installer),
+                    "-GeminiPluginsDir", str(plugins_dir),
+                ],
+                cwd=ROOT, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(res1.returncode, 0, res1.stdout + res1.stderr)
+            self.assertTrue(marker.is_file())
+
+            # With -ReplaceCopy: static copy becomes a junction pointing to ROOT.
+            res2 = subprocess.run(
+                [
+                    shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(gemini_installer),
+                    "-GeminiPluginsDir", str(plugins_dir),
+                    "-ReplaceCopy",
+                ],
+                cwd=ROOT, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
+            self.assertTrue((static_copy / "skills" / "route-z80" / "SKILL.md").is_file())
+            self.assertFalse((static_copy / "stale.txt").exists())
+
+            # Re-running is idempotent.
+            res3 = subprocess.run(
+                [
+                    shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(gemini_installer),
+                    "-GeminiPluginsDir", str(plugins_dir),
+                ],
+                cwd=ROOT, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(res3.returncode, 0, res3.stdout + res3.stderr)
+            self.assertIn("ok:", res3.stdout)
+            if static_copy.exists():
+                subprocess.run(["cmd.exe", "/c", "rmdir", str(static_copy)], check=False)
+
 
 if __name__ == "__main__":
     unittest.main()

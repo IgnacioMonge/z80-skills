@@ -8,8 +8,9 @@ dominate real savings, each already above a materiality threshold:
   [mass]          largest modules and routines (where to look)
   [overlay_only]  resident routines referenced only from one overlay (move them)
   [unreferenced]  resident routines with no 16-bit reference and no fall-through
-  [abi_cleanup]   callees whose callers pop stack arguments (callee/fastcall)
-  [frame_idioms]  repeated SDCC frame/boolean idioms (one shared helper or rule)
+  [abi_cleanup]         callees whose callers pop stack arguments (callee/fastcall)
+  [frame_idioms]        repeated SDCC frame/boolean idioms (one shared helper or rule)
+  [outline_candidates]  repeated non-idiom code sequences (>=6 B) amortizing call/jp
 
 Everything is a candidate: references are counted as any little-endian 16-bit
 occurrence of the address, so tables, pointer loads and calls all count and
@@ -167,6 +168,107 @@ def is_epilogue_restore(blob: bytes, call_offset: int, cleanup_end: int) -> bool
     if cleanup_end >= len(blob) or blob[cleanup_end] != 0xC9:
         return False
     return not any(b in PUSH_OPCODES for b in window)
+
+
+def find_outline_candidates(
+    code: bytes,
+    origin: int,
+    rts: list[tuple[int, int, str, str]],
+    rt_sections: dict[int, str],
+    overlays: dict[str, bytes],
+    min_bytes: int,
+    min_len: int = 6,
+    max_len: int = 24,
+) -> list[dict]:
+    """Find repeated non-idiom byte sequences (>=min_len) amortizing CALL+RET or JP-tail."""
+    spans: list[tuple[str, bytes, bool]] = []
+    for addr, size, name, _module in rts:
+        if rt_sections.get(addr, "").startswith("rodata") or size < min_len:
+            continue
+        start = addr - origin
+        spans.append((name, code[start : start + size], True))
+    for ovl_name, ovl_bytes in overlays.items():
+        if len(ovl_bytes) >= min_len:
+            spans.append((f"overlay:{ovl_name}", ovl_bytes, False))
+    if not spans:
+        return []
+
+    idiom_patterns = {pattern for _label, pattern, _call_len, _helper in IDIOMS}
+    prefix_positions: dict[bytes, list[tuple[int, int]]] = collections.defaultdict(list)
+    for s_idx, (_sname, buf, _is_res) in enumerate(spans):
+        for i in range(len(buf) - min_len + 1):
+            w = buf[i : i + min_len]
+            if any(b in RELATIVE for b in w) or 0xC9 in w[:-1]:
+                continue
+            prefix_positions[w].append((s_idx, i))
+
+    seed_positions: list[tuple[int, int]] = []
+    for positions in prefix_positions.values():
+        if len(positions) >= 2:
+            seed_positions.extend(positions)
+    if not seed_positions:
+        return []
+    seed_positions.sort()
+
+    raw_candidates: list[dict] = []
+    for length in range(max_len, min_len - 1, -1):
+        by_seq: dict[bytes, list[tuple[int, int]]] = collections.defaultdict(list)
+        for s_idx, pos in seed_positions:
+            buf = spans[s_idx][1]
+            if pos + length > len(buf):
+                continue
+            seq = buf[pos : pos + length]
+            if len(set(seq)) < 2 or seq in idiom_patterns:
+                continue
+            if any(b in RELATIVE for b in seq) or 0xC9 in seq[:-1]:
+                continue
+            by_seq[seq].append((s_idx, pos))
+
+        for seq, positions in by_seq.items():
+            if len(positions) < 2:
+                continue
+            count = 0
+            res_count = 0
+            examples: list[str] = []
+            prev_s = -1
+            prev_end = -1
+            for s_idx, pos in positions:
+                if s_idx != prev_s or pos >= prev_end:
+                    count += 1
+                    if spans[s_idx][2]:
+                        res_count += 1
+                    sname = spans[s_idx][0]
+                    if sname not in examples and len(examples) < 3:
+                        examples.append(sname)
+                    prev_s = s_idx
+                    prev_end = pos + length
+            if count < 2:
+                continue
+            if seq[-1] == 0xC9:
+                mode = "jp-tail"
+                net = count * (length - 3) - length
+            else:
+                mode = "call-helper"
+                net = count * (length - 3) - (length + 1)
+            if net >= min_bytes:
+                raw_candidates.append({
+                    "seq": seq,
+                    "length": length,
+                    "count": count,
+                    "res_count": res_count,
+                    "net": net,
+                    "mode": mode,
+                    "examples": examples,
+                })
+
+    raw_candidates.sort(key=lambda c: (-c["net"], -c["length"], -c["count"], c["seq"]))
+    kept: list[dict] = []
+    for cand in raw_candidates:
+        seq = cand["seq"]
+        if any(seq in parent["seq"] and cand["count"] <= parent["count"] for parent in kept):
+            continue
+        kept.append(cand)
+    return kept
 
 
 def main() -> int:
@@ -354,6 +456,19 @@ def main() -> int:
         res_note = f" (resident net ~{res_gain:+d} B)" if overlays and helper else ""
         note = "" if helper else " (needs flag liveness; estimate only)"
         print(f"  {n:4d} x {label:34s} resident {counts['resident']:3d}  net ~{gain} B{res_note}{note}")
+
+    outlines = find_outline_candidates(code, args.origin, rts, rt_sections, overlays, args.min_bytes)
+    print("\n[outline_candidates]  repeated code sequences (>=6 B) amortizing call+ret or jp-tail")
+    if not outlines:
+        print("  none")
+    else:
+        for cand in outlines[: args.top]:
+            hex_seq = cand["seq"].hex(" ")
+            names = ", ".join(cand["examples"])
+            print(
+                f"  {cand['net']:4d} B net | {cand['count']:3d} x {cand['length']:2d} B {cand['mode']:11s} "
+                f"| res {cand['res_count']:3d} | {hex_seq} | {names}"
+            )
     print("\nnote: candidates only; confirm with sources, a build, and every target's limits")
     return 0
 

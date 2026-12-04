@@ -30,3 +30,18 @@ origin = 24000                       # code origin: size = size_symbol - origin
 # build = ""
 # files = "build/*.OVL"
 # maps = "build/ovl/*/*.map"        # optional: propose overlay routines too (the overlay link must write maps)
+
+# Optional non-Anthropic endpoint:
+# [agent]
+# provider = "openai-compatible"
+# base_url = "https://api.openai.com/v1"
+# api_key_env = "OPENAI_API_KEY"
+# proposer_model = "gpt-5"
+# reviewer_model = "gpt-5"
+
+# Optional deterministic vector check for pure ASM leaf routines (requires sjasmplus + z88dk-ticks):
+# [[verify.ticks]]
+# routine = "my_leaf"
+# check_regs = ["a", "bc", "de", "hl", "sp"]
+# flag_mask = 0
+# vectors = [{ a = 0, hl = 1 }, { a = 127, hl = 255 }]

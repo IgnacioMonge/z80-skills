@@ -3,9 +3,8 @@
 **Languages:** English · [Español](README.es.md)
 
 Agent skills for Z80 projects, especially ZX Spectrum and ZX Spectrum Next
-software written in assembly, C, or both with z88dk or SDCC. They work with
-Codex, Claude Code, and Grok Build from one checkout; Gemini / Antigravity
-support is partial.
+software written in assembly, C, or both with z88dk or SDCC. They work across
+Codex, Claude Code, Gemini / Antigravity, and Grok Build from one checkout.
 
 The bundle has eleven skills: a portable adaptive `workflow`, a thin Z80
 router, eight engineering specialists, and guarded BridgeZX file delivery. It
@@ -41,7 +40,7 @@ Every host reads the same canonical `skills/` trees. Nothing is copied, so a
 | Codex | Personal marketplace plugin | `$route-z80`, `$debug-z80`, … | `route-z80`, `workflow` | Full; behavior evals run here |
 | Claude Code | Junctions (Windows) or symlinks (macOS, Linux) | `/route-z80`, `/debug-z80`, … | `route-z80`, `workflow` | Full |
 | Grok Build | `[skills].paths` in `~/.grok/config.toml` | Through Grok's skill catalog | Follows Grok's catalog; the Codex and Claude Code restriction fields may not apply | Full skill loading |
-| Gemini / Antigravity | No installer in this repository | — | — | Partial: manifest and delegation mapping only |
+| Gemini / Antigravity | Junction via `scripts/install-for-gemini.ps1` | Natural language or catalog | `route-z80`, `workflow` | Full skill loading and delegation mapping |
 
 In every host you can also describe the task in natural language; `route-z80`
 picks the specialist. Heavy multi-agent delegation adapts to each host's
@@ -65,6 +64,7 @@ execution](#adaptive-and-multi-agent-execution)).
    | Claude Code, Windows | `pwsh -File .\scripts\install-for-claude.ps1` |
    | Claude Code, macOS or Linux | `sh scripts/install-for-claude.sh` |
    | Grok Build | `pwsh -File .\scripts\install-for-grok.ps1` |
+   | Gemini / Antigravity | `pwsh -File .\scripts\install-for-gemini.ps1` |
 
 3. Open a **new** task or session. Skill catalogs load at start and do not
    refresh inside a task that is already open.
@@ -80,7 +80,7 @@ execution](#adaptive-and-multi-agent-execution)).
 
 ### Requirements
 
-- One supported host: Codex with plugin support, Claude Code, or Grok Build.
+- One supported host: Codex, Claude Code, Gemini / Antigravity, or Grok Build.
 - Git, to clone and update the repository.
 - Python 3.9 or later for the bundled helpers. `optimize-z80` needs Python 3.11
   or later to parse a TOML project policy; BridgeZX delivery needs 3.10 or later;
@@ -154,10 +154,15 @@ Otherwise it removes the Claude Code links as obsolete copies.
 
 ### Gemini / Antigravity
 
-The repository includes `gemini-extension.json`, and `workflow` maps its
-delegation roles to `invoke_subagent` on runtimes that expose it (see
-[roles](skills/workflow/references/roles.md#other-hosts-gemini--antigravity)).
-There is no installer or tested setup for these hosts yet.
+```powershell
+pwsh -File .\scripts\install-for-gemini.ps1
+```
+
+Creates a directory junction at `~/.gemini/config/plugins/z80-skills` pointing
+at this checkout (`-ReplaceCopy` replaces an earlier static copy). The
+repository includes `gemini-extension.json`, and `workflow` maps delegation
+roles to `invoke_subagent` on runtimes that expose it (see
+[roles](skills/workflow/references/roles.md#host-adapters)).
 
 ### Updating
 
@@ -358,19 +363,20 @@ project constraints, evidence requirements, and runtime limits stay in force.
 When a skill stops, it names the exact rule, following the shared
 [authorization policy](skills/workflow/references/authorization.md).
 
-Heavy delegation maps the same roles (investigator, implementer, verifier) to
-each host. The canonical [roles policy](skills/workflow/references/roles.md)
-holds the per-host mapping:
+Heavy delegation maps the same roles (`explorer`, `executor`, `verifier`) and
+capability tiers (`standard`, `strong`, `max-standard`) across hosts via live
+runtime schemas rather than fixed vendor model IDs. Escalation to a restricted
+or higher-cost tier requires an explicit, assignment-scoped user request
+([opt-in rules](skills/workflow/references/roles.md#restricted-or-higher-cost-tier-opt-in)):
 
-- **Codex:** subagents default to Sol 6.1 with per-assignment reasoning effort.
-  Astra Medium is used only on an explicit user request for a named difficult
-  causal or high-risk analysis
-  ([opt-in rules](skills/workflow/references/roles.md#explicit-astra-medium-opt-in)).
+- **Generic / other runtimes:** inspect the live delegation schema, start fresh
+  context, and map the assignment tier to the host's advertised catalog.
+- **Codex:** built-in `explorer`, `worker`, and `default` agent types with
+  `fork_turns="none"` and model/effort chosen from the live Codex catalog.
 - **Claude Code:** the `Agent` tool with `Explore` or `general-purpose`
-  subagents and an explicit `opus` or `sonnet` model; the host exposes no
-  reasoning-effort parameter.
-- **Gemini / Antigravity:** `invoke_subagent` with `research` or `self` types
-  and the inherited model tier.
+  subagents and a live-catalog model tier; omit effort if not exposed.
+- **Gemini / Antigravity:** `invoke_subagent` with `research` or `self` types,
+  `Model="inherit"` by default, and `send_message` resumption.
 
 The host must support and enforce the requested settings; a skill is not a
 runtime spending control.
@@ -416,17 +422,18 @@ private code or project identifiers.
 
 [`tools/shrink-agent`](tools/shrink-agent/README.md) is the applying
 counterpart of the read-only `shrink-z80`. It is an unattended loop for z88dk
-projects. It proposes one size reduction per routine through the Claude API,
-rebuilds every target, and keeps a change only when all targets build, total
-size falls, the configured tests pass, and an independent model review accepts
-it. It works in a disposable worktree branch, makes one commit per routine,
-and never merges or pushes.
+projects. It proposes one size reduction per routine through a configured LLM
+provider (Anthropic or OpenAI-compatible endpoints), rebuilds every target, and
+keeps a change only when all targets build, total size falls, the configured
+tests pass, optional `z88dk-ticks` vector verification passes (when configured),
+and an independent model review accepts it. It works in a disposable worktree
+branch, makes one commit per routine, and never merges or pushes.
 
 It needs Python 3.11 or later, its own virtual environment
-(`tools/shrink-agent/install.py`), and an Anthropic API key. Runs cost money and
-are capped by `--max-usd`, 2 USD by default. In Claude Code, `/shrink-z80 agent`
-runs the census first and asks before launching it. Its README has the
-configuration, outcomes, and limits.
+(`tools/shrink-agent/install.py`), and an API key for the chosen provider (or a
+local OpenAI-compatible server). Hosted runs cost money and are capped by
+`--max-usd`, 2 USD by default. `/shrink-z80 agent` runs the census first and
+asks before launching it. Its README has the configuration, outcomes, and limits.
 
 ## Recommended artifacts
 

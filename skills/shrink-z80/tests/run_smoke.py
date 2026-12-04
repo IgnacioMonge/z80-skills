@@ -482,6 +482,32 @@ def main() -> int:
         uc_moves = uc.split("[overlay_only]", 1)[1].split("[unreferenced]", 1)[0]
         assert "_crt_only" not in uc_moves and "_fall_tgt" not in uc_moves, uc_moves
 
+        # Outlining candidates: 4 routines sharing an 8-byte non-idiom body with distinct tails.
+        outline_dir = root / "outline_census"
+        outline_dir.mkdir()
+        shared_body = bytes.fromhex("7e234f7e234709e5")
+        tails = (b"\x00\xc9", b"\x3c\xc9", b"\x3d\xc9", b"\x37\xc9")
+        out_bins = [shared_body + tail for tail in tails]
+        (outline_dir / "code.bin").write_bytes(b"".join(out_bins))
+        addr = 0x8000
+        out_map_lines = []
+        for idx, chunk in enumerate(out_bins, start=1):
+            label = f"_fn{idx}"
+            out_map_lines.append(f"{label:31} = ${addr:04X} ; addr, public, , m, CODE_USER, m.c:{idx}\n")
+            addr += len(chunk)
+        (outline_dir / "game.map").write_text("".join(out_map_lines), encoding="ascii")
+        ol_out = run(
+            str(SKILL / "scripts" / "winner_census.py"),
+            "--map", str(outline_dir / "game.map"),
+            "--bin", str(outline_dir / "code.bin"),
+            "--origin", "0x8000",
+            "--min-bytes", "8",
+        )
+        ol_sec = ol_out.split("[outline_candidates]", 1)[1]
+        assert "11 B net" in ol_sec and "4 x  8 B call-helper" in ol_sec, ol_sec
+        assert "7e 23 4f 7e 23 47 09 e5" in ol_sec, ol_sec
+        assert "  8 B net" not in ol_sec, ol_sec  # redundant 7-byte substrings suppressed
+
         # deadcode_scan: qualified C definitions/prototypes and EXTERN lines in ASM.
         dc = root / "dc_qual"
         dc.mkdir()

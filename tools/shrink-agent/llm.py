@@ -1,6 +1,10 @@
-"""Claude API access for the shrink agent: key loading, tool calls, cost."""
+"""LLM API access for the shrink agent: Anthropic, OpenAI-compatible, cost tracking."""
 from __future__ import annotations
 
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -39,6 +43,13 @@ def load_api_key(env_path: Path) -> str:
     if not key:
         raise ApiFatal(f"ANTHROPIC_API_KEY missing in {env_path}")
     return key
+
+
+def is_local_base_url(base_url: str) -> bool:
+    if not base_url:
+        return False
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"}
 
 
 def usage_cost(model: str, usage: Any, prices: dict[str, tuple[float, float, float, float]]) -> float:
@@ -129,3 +140,188 @@ class Claude:
             raise ApiFatal(msg) from exc
         except a.APIError as exc:
             raise RuntimeError(f"transient API error ({type(exc).__name__}): {exc}") from exc
+
+
+class OpenAICompatible:
+    """Stdlib OpenAI-compatible Chat Completions client supporting tool calls."""
+
+    def __init__(
+        self,
+        api_key: str,
+        prices: dict[str, tuple[float, float, float, float]],
+        base_url: str = "https://api.openai.com/v1",
+    ):
+        self.api_key = api_key
+        self.prices = prices
+        self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self.spent = 0.0
+        self.tokens: dict[str, dict[str, int]] = {}
+
+    def _price_for(self, model: str) -> tuple[float, float, float, float]:
+        if model in self.prices:
+            return self.prices[model]
+        if is_local_base_url(self.base_url):
+            return (0.0, 0.0, 0.0, 0.0)
+        raise ApiFatal(f"no price for model {model!r}; add it under [prices] in the config")
+
+    @staticmethod
+    def _translate_messages(system: list[str], messages: list[dict]) -> list[dict]:
+        out: list[dict] = [{"role": "system", "content": "\n\n".join(system)}]
+        for msg in messages:
+            role = msg.get("role", "user")
+            content = msg.get("content")
+            if isinstance(content, str):
+                out.append({"role": role, "content": content})
+                continue
+            if not isinstance(content, list):
+                out.append({"role": role, "content": str(content or "")})
+                continue
+            if role == "user" and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+                for b in content:
+                    if isinstance(b, dict) and b.get("type") == "tool_result":
+                        out.append({
+                            "role": "tool",
+                            "tool_call_id": str(b.get("tool_use_id", "")),
+                            "content": str(b.get("content", "")),
+                        })
+                continue
+            if role == "assistant":
+                texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text" and b.get("text")]
+                tool_calls = [
+                    {
+                        "id": str(b.get("id", "")),
+                        "type": "function",
+                        "function": {
+                            "name": str(b.get("name", "")),
+                            "arguments": json.dumps(b.get("input", {})),
+                        },
+                    }
+                    for b in content
+                    if isinstance(b, dict) and b.get("type") == "tool_use"
+                ]
+                entry: dict[str, Any] = {"role": "assistant", "content": "\n".join(texts) if texts else None}
+                if tool_calls:
+                    entry["tool_calls"] = tool_calls
+                out.append(entry)
+                continue
+            joined = "\n".join(
+                b.get("text", "") if isinstance(b, dict) else str(b) for b in content
+            )
+            out.append({"role": role, "content": joined})
+        return out
+
+    def _post(self, payload: dict) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")[:500]
+            if exc.code in (400, 401, 403, 404):
+                raise ApiFatal(f"HTTP {exc.code}: {body}") from exc
+            raise RuntimeError(f"transient HTTP {exc.code}: {body}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise RuntimeError(f"transient API error ({type(exc).__name__}): {exc}") from exc
+
+    def call(self, model: str, system: list[str], messages: list[dict], tool: dict, max_tokens: int) -> ToolCall:
+        p_in, p_out, _p_cw, p_cr = self._price_for(model)
+        openai_tool = {
+            "type": "function",
+            "function": {
+                "name": tool["name"],
+                "description": tool.get("description", ""),
+                "parameters": tool.get("input_schema", {"type": "object"}),
+            },
+        }
+        msgs, total = list(messages), 0.0
+        finish_reason = ""
+        for attempt in range(2):
+            payload = {
+                "model": model,
+                "max_tokens": max_tokens,
+                "messages": self._translate_messages(system, msgs),
+                "tools": [openai_tool],
+                "tool_choice": "auto",
+            }
+            resp = self._post(payload)
+            usage = resp.get("usage") or {}
+            prompt_tok = int(usage.get("prompt_tokens", 0) or 0)
+            comp_tok = int(usage.get("completion_tokens", 0) or 0)
+            details = usage.get("prompt_tokens_details") or {}
+            cached_tok = int(details.get("cached_tokens", 0) or 0)
+            uncached_in = max(0, prompt_tok - cached_tok)
+            cost = (uncached_in * p_in + comp_tok * p_out + cached_tok * p_cr) / 1_000_000
+            self.spent += cost
+            total += cost
+            tally = self.tokens.setdefault(model, {})
+            tally["input_tokens"] = tally.get("input_tokens", 0) + uncached_in
+            tally["output_tokens"] = tally.get("output_tokens", 0) + comp_tok
+            tally["cache_read_input_tokens"] = tally.get("cache_read_input_tokens", 0) + cached_tok
+
+            choice = (resp.get("choices") or [{}])[0]
+            finish_reason = str(choice.get("finish_reason", ""))
+            message = choice.get("message") or {}
+            content_blocks: list[dict] = []
+            if message.get("content"):
+                content_blocks.append({"type": "text", "text": str(message["content"])})
+            matched_data: dict | None = None
+            matched_id = ""
+            for tc in message.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                tc_id = str(tc.get("id", ""))
+                raw_args = fn.get("arguments", "{}")
+                try:
+                    parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except (json.JSONDecodeError, TypeError):
+                    parsed = None
+                if parsed is not None:
+                    content_blocks.append({
+                        "type": "tool_use",
+                        "id": tc_id,
+                        "name": str(fn.get("name", "")),
+                        "input": parsed,
+                    })
+                    if matched_data is None and fn.get("name") == tool["name"] and isinstance(parsed, dict):
+                        matched_data = parsed
+                        matched_id = tc_id
+            if matched_data is not None:
+                return ToolCall(matched_data, total, content_blocks, matched_id, msgs)
+            if attempt == 0:
+                msgs = msgs + [
+                    {"role": "assistant", "content": content_blocks or [{"type": "text", "text": "(no answer)"}]},
+                    {"role": "user", "content": f"Answer only by calling the {tool['name']} tool with valid JSON arguments."},
+                ]
+        raise RuntimeError(f"model returned no valid {tool['name']} call (finish_reason={finish_reason})")
+
+
+def create_client(
+    provider: str,
+    env: dict[str, str],
+    prices: dict[str, tuple[float, float, float, float]],
+    base_url: str = "",
+    api_key_env: str = "",
+):
+    """Instantiate an Anthropic or OpenAI-compatible client from config and dotenv map."""
+    prov = (provider or "anthropic").strip().lower()
+    if prov == "anthropic":
+        env_name = api_key_env or "ANTHROPIC_API_KEY"
+        key = env.get(env_name, "")
+        if not key:
+            raise ApiFatal(f"{env_name} missing in env file")
+        return Claude(key, prices, env.get("ANTHROPIC_WORKSPACE_ID", ""))
+    if prov in {"openai", "openai-compatible"}:
+        resolved_url = (base_url or "https://api.openai.com/v1").rstrip("/")
+        env_name = api_key_env or "OPENAI_API_KEY"
+        key = env.get(env_name, "")
+        if not key and not is_local_base_url(resolved_url):
+            raise ApiFatal(f"{env_name} missing in env file for endpoint {resolved_url}")
+        return OpenAICompatible(key, prices, resolved_url)
+    raise ApiFatal(f"unsupported provider {provider!r}; expected 'anthropic', 'openai', or 'openai-compatible'")

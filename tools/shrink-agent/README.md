@@ -1,9 +1,10 @@
 # shrink-agent
 
 Unattended, evidence-gated binary-size reduction for z88dk projects, driven by
-the Claude API. It is the applying counterpart of the read-only `shrink-z80`
-skill: the skill finds and ranks savings; this tool tries them one routine at a
-time and keeps only those that survive the gates.
+an LLM provider (Anthropic or OpenAI-compatible endpoints). It is the applying
+counterpart of the read-only `shrink-z80` skill: the skill finds and ranks
+savings; this tool tries them one routine at a time and keeps only those that
+survive the gates.
 
 ## How a run works
 
@@ -21,7 +22,8 @@ time and keeps only those that survive the gates.
      search/replace edit or declines.
    - The edit is applied and **all** targets are rebuilt.
    - Gates, in order: every target builds; total size falls and no target
-     grows; configured `tests` pass; an independent review call
+     grows; configured `tests` pass; optional deterministic `[[verify.ticks]]`
+     vectors pass in `z88dk-ticks`; an independent review call
      (`reviewer_model`) returns `EQUIVALENT`.
    - Pass: one commit per routine, message records per-target byte deltas and
      `HW PENDING`. Fail: the worktree is reset; the proposer gets the failure
@@ -88,8 +90,9 @@ Each run writes to `~/.z80-skills/shrink-runs/<project>-<timestamp>/`:
 - `events.jsonl`: every proposal, review and result in full.
 
 Outcomes: `ACCEPT`, `DECLINE`, `BADEDIT` (edit did not match the source),
-`NOBUILD`, `NOGAIN`, `TESTFAIL`, `REVIEW-DIFFERENT`, `REVIEW-UNSURE`, `SKIP`,
-`ERROR` (unexpected model or tool failure for that routine; the run continues).
+`NOBUILD`, `NOGAIN`, `TESTFAIL`, `TICKS-DIFF` (vector mismatch in `z88dk-ticks`),
+`REVIEW-DIFFERENT`, `REVIEW-UNSURE`, `SKIP`, `ERROR` (unexpected model or tool
+failure for that routine; the run continues).
 
 After a run:
 
@@ -119,7 +122,11 @@ See `examples/bitstream.toml`. Key fields:
 | `project.path_map` | Prefix rewrites for map locations when the build compiles generated copies, e.g. `{ "build/generated/" = "" }`. |
 | `project.tests` | Extra commands run after a size gain, before review. `{python}` expands to this interpreter. |
 | `[[targets]]` | One per measured unit: `build` command, `map`, `size_symbol`, `origin`, optional `binary` for disassembly. The first target's map drives routine ranking. An empty `build` measures another artifact of the previous build. `files = "build/*.OVL"` measures each matched file by size instead of a map, one gated entry per file, for overlays or banks linked apart from the main map. Add `maps = "build/ovl/*/*.map"` to propose their routines too; the build must write those maps (`-m` on the overlay link). Without `maps` they are guarded, not proposed. |
+| `agent.provider` | `"anthropic"` (default), `"openai"`, or `"openai-compatible"`. |
+| `agent.base_url` | Optional endpoint base URL for `"openai"` / `"openai-compatible"` (e.g. `http://localhost:11434/v1`). |
+| `agent.api_key_env` | Env var name read from `--env` (defaults: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; optional for localhost). |
 | `agent.*_model` | Model IDs. Prices for cost tracking are in `llm.py`; override with a `[prices]` table: `model = [input, output, cache_write, cache_read]` USD per MTok. |
+| `[[verify.ticks]]` | Optional per-routine deterministic test vectors executed on baseline vs candidate binaries via `sjasmplus` + `z88dk-ticks` (`routine`, `vectors`, `check_regs`, `flag_mask`, `max_cycles`, `harness_org`). |
 | `agent.max_rounds` | Proposal plus repair rounds per routine. |
 | `agent.max_attempts_per_routine` | Times a routine may be revisited in one run. |
 

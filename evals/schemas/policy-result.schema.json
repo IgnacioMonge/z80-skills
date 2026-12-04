@@ -20,8 +20,10 @@
     "selected_model": {
       "type": "string",
       "enum": [
-        "gpt-6.1-sol",
-        "gpt-6-astra",
+        "standard",
+        "strong",
+        "max-standard",
+        "restricted-opt-in",
         "NONE"
       ]
     },

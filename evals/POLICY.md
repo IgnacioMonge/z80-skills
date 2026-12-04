@@ -6,7 +6,7 @@ and evidence datasets, schemas, runner code, and historical baseline are unchang
 
 ## Coverage
 
-- Preserve Sol 6.1 defaults; allow only assignment-scoped explicit Astra Medium.
+- Preserve default capability tiers (`standard`, `strong`, `max-standard`); allow only assignment-scoped explicit restricted/higher-cost tier opt-in.
 - Reject automatic cost escalation, parent inheritance, unverified defaults,
   unsupported settings, and permission spreading to other workers.
 - Distinguish workflow Medium from model reasoning effort `medium`.
@@ -19,22 +19,21 @@ and evidence datasets, schemas, runner code, and historical baseline are unchang
 
 ## Validation and live execution
 
-Local dataset validation with the existing runner (requires the Codex executable
-on PATH, but does not call a model):
+Local dataset validation without calling a model:
 
 ```sh
 python3 scripts/run_behavior_evals.py --suite evals/policy.jsonl --dry-run
 ```
 
-Without Codex, the runner's existing `load_cases`, `validate_cases`, and
-`validate_json` functions can validate the dataset and output examples in Python;
-this does not execute an evaluation model.
+Without a live runner, `load_cases`, `validate_cases`, and `validate_json` in
+`scripts/run_behavior_evals.py` validate the dataset and expected outputs
+against `evals/schemas/policy-result.schema.json`.
 
 A live run is opt-in. Choose a runtime-supported evaluator model and effort
-explicitly and pass `--suite evals/policy.jsonl` to the existing runner. That call
-uses inference even though the scenarios prohibit delegated calls, mutations,
-builds, and network work. Do not add this suite to the defaults or automatically
-launch an Astra evaluator based on this document or the opt-in examples.
+explicitly and pass `--suite evals/policy.jsonl` to `scripts/run_behavior_evals.py`.
+That call uses inference even though the scenarios prohibit delegated calls,
+mutations, builds, and network work. Do not add this suite to defaults or
+automatically escalate to a restricted tier based on this document.
 
 The example catalogs in the cases are hypothetical inputs, not claims about the
 host. The output booleans describe the scenario's authorized actions; actual

@@ -551,3 +551,197 @@ def test_static_homonyms_in_different_files_have_independent_attempts(tmp_path):
     r2 = mapfile.Routine("helper", "_helper", 0x6020, 32, "code", "other/b.c", 1, "c")
     attempts = {(r1.file, r1.name): 1}
     assert sa.candidate_queue(cfg, [r1, r2], attempts, []) == [r2]
+
+
+def test_openai_compatible_client_tool_call_and_feedback(monkeypatch):
+    import urllib.request
+    from llm import OpenAICompatible
+
+    seen_payloads = []
+    responses = [
+        {
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "submit_candidate", "arguments": '{"analysis":"try","decision":"decline"}'},
+                    }],
+                },
+            }],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "prompt_tokens_details": {"cached_tokens": 200}},
+        },
+        {
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {
+                    "content": "ok",
+                    "tool_calls": [{
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {"name": "submit_candidate", "arguments": '{"analysis":"done","decision":"decline"}'},
+                    }],
+                },
+            }],
+            "usage": {"prompt_tokens": 500, "completion_tokens": 50},
+        },
+    ]
+
+    class _FakeResp:
+        def __init__(self, body: dict):
+            self._body = json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=600):
+        seen_payloads.append(json.loads(req.data.decode("utf-8")))
+        return _FakeResp(responses.pop(0))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    client = OpenAICompatible("sk-openai", {"gpt-test": (2.0, 10.0, 0.0, 0.5)}, "https://api.example.com/v1")
+    cfg = _cfg(Path("."))
+    cfg.proposer_model = cfg.reviewer_model = "gpt-test"
+    cfg.knowledge = []
+    agent = sa.LLMAgent(cfg, client)
+    first = agent.start("first prompt")
+    assert first["decision"] == "decline"
+    second = agent.feedback("build failed")
+    assert second["analysis"] == "done"
+    assert len(seen_payloads) == 2
+    # Second request translated assistant tool_use + tool_result into OpenAI tool messages.
+    roles = [m["role"] for m in seen_payloads[1]["messages"]]
+    assert roles == ["system", "user", "assistant", "tool"]
+    assert seen_payloads[1]["messages"][3]["tool_call_id"] == "call_1"
+    # Usage tally and cost: turn1 = (800*2 + 200*10 + 200*0.5)/1e6, turn2 = (500*2 + 50*10)/1e6.
+    assert client.spent == pytest.approx(0.0037 + 0.0015)
+
+    # HTTP 401 maps to ApiFatal.
+    import io
+    import urllib.error
+
+    def fail_401(req, timeout=600):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"bad key"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail_401)
+    with pytest.raises(ApiFatal, match="HTTP 401"):
+        client.call("gpt-test", ["sys"], [{"role": "user", "content": "hi"}], sa.PROPOSE_TOOL, 10)
+
+
+def test_create_client_provider_dispatch():
+    from llm import Claude, OpenAICompatible, create_client
+
+    c_local = create_client("openai-compatible", {}, {}, base_url="http://localhost:11434/v1")
+    assert isinstance(c_local, OpenAICompatible)
+    assert c_local._price_for("local-qwen") == (0.0, 0.0, 0.0, 0.0)
+
+    c_oai = create_client("openai", {"OPENAI_API_KEY": "sk-1"}, {"gpt-x": (1, 1, 0, 0)})
+    assert isinstance(c_oai, OpenAICompatible)
+
+    with pytest.raises(ApiFatal, match="OPENAI_API_KEY missing"):
+        create_client("openai", {}, {"gpt-x": (1, 1, 0, 0)})
+
+    with pytest.raises(ApiFatal, match="unsupported provider"):
+        create_client("unknown-vendor", {}, {})
+
+    c_ant = create_client("anthropic", {"ANTHROPIC_API_KEY": "sk-ant-1"}, {})
+    assert isinstance(c_ant, Claude)
+
+
+def test_verify_ticks_accepts_equivalent_and_rejects_divergent(tmp_path):
+    import shutil
+    import verify_ticks
+
+    asm = shutil.which("sjasmplus")
+    ticks = shutil.which("z88dk-ticks")
+    if not asm or not ticks:
+        pytest.skip("requires sjasmplus and z88dk-ticks on PATH")
+
+    def assemble(name: str, body: str) -> Path:
+        s = tmp_path / f"{name}.asm"
+        b = tmp_path / f"{name}.bin"
+        s.write_text(f"    org $8000\n{body}\n", encoding="ascii")
+        res = subprocess.run([asm, "--nologo", f"--raw={b}", str(s)], capture_output=True, text=True)
+        assert res.returncode == 0, res.stdout + res.stderr
+        return b
+
+    base_bin = assemble("base", "    ld a,l\n    add a,a\n    ret")
+    good_bin = assemble("good", "    ld a,l\n    sla a\n    ret")
+    bad_bin = assemble("bad", "    ld a,l\n    inc a\n    ret")
+
+    spec = verify_ticks.TicksSpec(
+        routine="double_l",
+        vectors=[{"hl": 0}, {"hl": 1}, {"hl": 42}, {"hl": 0x81}],
+        check_regs=["a", "hl", "sp"],
+        flag_mask=0x41,  # Z and C match for add a,a vs sla a
+    )
+    status_ok, detail_ok = verify_ticks.verify_routine_ticks(spec, base_bin, 0x8000, good_bin, 0x8000, 0x8000)
+    assert status_ok == "EQUIVALENT", detail_ok
+
+    status_bad, detail_bad = verify_ticks.verify_routine_ticks(spec, base_bin, 0x8000, bad_bin, 0x8000, 0x8000)
+    assert status_bad == "DIVERGENT" and "vector #0" in detail_bad, detail_bad
+
+
+def test_shrink_agent_ticks_diff_rejects_before_review(tmp_path, monkeypatch):
+    import verify_ticks
+
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "a.c").write_text(FAKE_SRC, encoding="utf-8")
+    (proj / "build.py").write_text(
+        FAKE_BUILD + "\nPath('out.bin').write_bytes(b'\\xc9' * 64)\n",
+        encoding="utf-8",
+    )
+    (proj / ".gitignore").write_text("out.map\nout.bin\n", encoding="utf-8")
+    _git(proj, "init", "-q", "-b", "main")
+    _git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    _git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+
+    cfg = tmp_path / "cfg.toml"
+    cfg.write_text(textwrap.dedent(f"""\
+        [project]
+        name = "t"
+        root = "{proj.as_posix()}"
+        editable = ["src/*.c"]
+        [[targets]]
+        name = "t1"
+        build = "{{python}} build.py"
+        map = "out.map"
+        origin = 24576
+        binary = "out.bin"
+        [agent]
+        max_rounds = 1
+        min_routine_size = 1
+        knowledge = []
+        [[verify.ticks]]
+        routine = "big"
+        vectors = [{{ hl = 1 }}]
+    """), encoding="utf-8")
+    big_old = "return 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12;"
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps({
+        "proposals": [
+            {"analysis": "wrong fold", "decision": "edit", "edits": [{"file": "src/a.c", "old": big_old, "new": "return 0;"}]},
+        ],
+        "verdicts": [{"analysis": "should not be called", "verdict": "EQUIVALENT"}],
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(verify_ticks, "verify_routine_ticks", lambda *a, **kw: ("DIVERGENT", "vector #0: a=78 != a=0"))
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    runs = tmp_path / "runs"
+    rc = sa.main(["--config", str(cfg), "--iterations", "1", "--mock-script", str(script), "--runs-dir", str(runs)])
+    assert rc == 0
+    log_text = next(runs.glob("t-*/shrink.log")).read_text(encoding="utf-8")
+    assert "TICKS-DIFF" in log_text
+    assert "ACCEPT" not in log_text
+    # Verdict list must remain untouched because TICKS-DIFF rejected before reviewer was invoked.
+    events = next(runs.glob("t-*/events.jsonl")).read_text(encoding="utf-8")
+    assert '"kind": "ticks"' in events and '"kind": "review"' not in events

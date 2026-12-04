@@ -326,6 +326,28 @@ class BehaviorEvalTest(unittest.TestCase):
             ["open_causality_not_promoted_from_stale_artifact"]
         )
 
+    def test_policy_dataset_validates_against_schema(self) -> None:
+        policy_path = ROOT / "evals" / "policy.jsonl"
+        schema_path = ROOT / "evals" / "schemas" / "policy-result.schema.json"
+        cases = behavior.load_cases(policy_path)
+        behavior.validate_cases(cases)
+        self.assertEqual(len(cases), 20)
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        for bad in ("gpt-6.1-sol", "gpt-6-astra"):
+            self.assertNotIn(bad, policy_path.read_text(encoding="utf-8"))
+            self.assertNotIn(bad, schema_path.read_text(encoding="utf-8"))
+        for case in cases:
+            for key, value in case["expected"].items():
+                self.assertIn(key, schema["properties"])
+                self.assertEqual(
+                    behavior.validate_json(value, schema["properties"][key], f"$.{key}"),
+                    [],
+                    (case["id"], key),
+                )
+            if set(case["expected"]) >= set(schema["required"]) - {"rationale"}:
+                sample = {**case["expected"], "rationale": "ok"}
+                self.assertEqual(behavior.validate_json(sample, schema), [], case["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

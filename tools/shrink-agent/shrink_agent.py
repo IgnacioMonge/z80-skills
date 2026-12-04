@@ -37,7 +37,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import mapfile  # noqa: E402
-from llm import DEFAULT_PRICES, ApiFatal, Claude, load_api_key, load_env  # noqa: E402
+import verify_ticks  # noqa: E402
+from llm import DEFAULT_PRICES, ApiFatal, Claude, create_client, is_local_base_url, load_api_key, load_env  # noqa: E402
 
 REPO_ROOT = HERE.parent.parent
 DEFAULT_KNOWLEDGE = [
@@ -150,6 +151,9 @@ class Config:
     context_files: list[str] = field(default_factory=list)
     tests: list[str] = field(default_factory=list)
     knowledge: list[str] = field(default_factory=lambda: list(DEFAULT_KNOWLEDGE))
+    provider: str = "anthropic"
+    base_url: str = ""
+    api_key_env: str = ""
     proposer_model: str = "claude-opus-5-5"
     reviewer_model: str = "claude-opus-5-5"
     max_rounds: int = 2
@@ -159,6 +163,7 @@ class Config:
     build_timeout: int = 900
     max_consecutive_failures: int = 12
     prices: dict = field(default_factory=lambda: dict(DEFAULT_PRICES))
+    ticks_specs: dict[str, verify_ticks.TicksSpec] = field(default_factory=dict)
 
 
 def load_config(path: Path) -> Config:
@@ -201,6 +206,7 @@ def load_config(path: Path) -> Config:
     if not cfg.editable:
         raise SystemExit("config: project.editable must list at least one glob")
     for key in (
+        "provider", "base_url", "api_key_env",
         "proposer_model", "reviewer_model", "max_rounds", "max_attempts_per_routine", "sections",
         "min_routine_size", "build_timeout", "max_consecutive_failures", "knowledge",
     ):
@@ -208,6 +214,16 @@ def load_config(path: Path) -> Config:
             setattr(cfg, key, agent[key])
     for model, vals in raw.get("prices", {}).items():
         cfg.prices[model] = tuple(float(v) for v in vals)
+    for entry in raw.get("verify", {}).get("ticks", []):
+        spec = verify_ticks.TicksSpec(
+            routine=str(entry["routine"]),
+            vectors=list(entry.get("vectors", [])),
+            check_regs=list(entry.get("check_regs", ["a", "bc", "de", "hl", "sp"])),
+            flag_mask=int(entry.get("flag_mask", 0)),
+            max_cycles=int(entry.get("max_cycles", 200000)),
+            harness_org=int(entry.get("harness_org", 0xF000)),
+        )
+        cfg.ticks_specs[spec.routine] = spec
     return cfg
 
 
@@ -667,10 +683,11 @@ def proposal_prompt(cfg, r, src, dis, sizes, history) -> str:
     return "\n".join(parts)
 
 
-def review_prompt(r, src, diff, analysis, deltas) -> str:
+def review_prompt(r, src, diff, analysis, deltas, ticks_note: str = "") -> str:
+    extra = f"\nDeterministic z88dk-ticks check: {ticks_note}\n" if ticks_note else ""
     return (
         f"Routine under change: {r.name} ({r.lang}, {r.file})\n"
-        f"Measured size change per target: {deltas}\n\n"
+        f"Measured size change per target: {deltas}\n{extra}\n"
         f"Original routine:\n```\n{src}\n```\n\nPatch:\n```diff\n{diff}\n```\n\n"
         f"Author's justification (a claim, not evidence):\n{analysis}\n\n"
         "Return submit_verdict."
@@ -838,8 +855,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.mock_script:
             agent = ScriptedAgent(json.loads(args.mock_script.read_text(encoding="utf-8")))
         else:
-            env = load_env(args.env)
-            agent = LLMAgent(cfg, Claude(load_api_key(args.env), cfg.prices, env.get("ANTHROPIC_WORKSPACE_ID", "")))
+            prov = cfg.provider.strip().lower()
+            if prov in {"openai", "openai-compatible"} and is_local_base_url(cfg.base_url) and not args.env.is_file():
+                env = {}
+            else:
+                env = load_env(args.env)
+            agent = LLMAgent(cfg, create_client(cfg.provider, env, cfg.prices, cfg.base_url, cfg.api_key_env))
 
     primary_status = git(cfg.root, "status", "--porcelain")
     wt = Worktree.create(cfg.root, stamp)
@@ -947,33 +968,67 @@ def main(argv: list[str] | None = None) -> int:
                                 test_err = run_tests(cfg, wt.path, python)
                                 if test_err:
                                     outcome, detail, feedback = "TESTFAIL", test_err.splitlines()[0], test_err
-                                elif agent.spent >= args.max_usd:
-                                    outcome, detail = "BUDGET", f"budget reached before review (${agent.spent:.2f})"
-                                    break
                                 else:
-                                    verdict = agent.review(review_prompt(r, src, diff, proposal.get("analysis", ""), dtxt))
-                                    log.event(kind="review", routine=r.name, verdict=verdict)
-                                    if verdict.get("verdict") != "EQUIVALENT":
-                                        issues = "; ".join(verdict.get("issues", [])) or verdict.get("analysis", "")[:300]
-                                        outcome, detail = f"REVIEW-{verdict.get('verdict')}", issues[:200]
-                                        feedback = f"Independent review verdict {verdict.get('verdict')}: {issues}\nFix the behavioural difference or decline."
-                                    else:
-                                        summary = (proposal.get("summary") or f"shrink {r.name}").strip()[:60]
-                                        msg = (
-                                            f"shrink({r.name}): {summary}\n\n"
-                                            f"Size: {dtxt} (total {total:+d} bytes)\n"
-                                            f"Review: EQUIVALENT ({getattr(cfg, 'reviewer_model')}); HW PENDING\n\n"
-                                            f"{proposal.get('analysis', '').strip()[:1500]}\n\n"
-                                            f"Shrink-Agent-Model: {cfg.proposer_model}\n"
+                                    ticks_note = ""
+                                    ticks_divergent = ""
+                                    if r.name in cfg.ticks_specs:
+                                        base_tr = res.get(cfg.targets[0].name)
+                                        cand_tr = new.get(cfg.targets[0].name)
+                                        cand_addr = 0
+                                        if cand_tr and cand_tr.map_path:
+                                            syms = mapfile.parse_map(cand_tr.map_path)
+                                            cand_addr = next((s.addr for s in syms if s.name == r.symbol), 0)
+                                        if base_tr and cand_tr and base_tr.binary_path and cand_tr.binary_path and r.addr and cand_addr:
+                                            t_status, t_detail = verify_ticks.verify_routine_ticks(
+                                                cfg.ticks_specs[r.name],
+                                                base_tr.binary_path,
+                                                r.addr,
+                                                cand_tr.binary_path,
+                                                cand_addr,
+                                                cfg.targets[0].origin,
+                                            )
+                                            log.event(kind="ticks", routine=r.name, status=t_status, detail=t_detail)
+                                            if t_status == "DIVERGENT":
+                                                ticks_divergent = t_detail
+                                            elif t_status == "EQUIVALENT":
+                                                ticks_note = t_detail
+                                            else:
+                                                ticks_note = f"SKIP ({t_detail})"
+                                    if ticks_divergent:
+                                        outcome, detail = "TICKS-DIFF", ticks_divergent[:200]
+                                        feedback = (
+                                            f"Deterministic z88dk-ticks verification failed: {ticks_divergent}\n"
+                                            "Fix the behavioural divergence or decline."
                                         )
-                                        changed_files = [str(ed["file"]).replace("\\", "/") for ed in edits]
-                                        sha = wt.commit(msg, changed_files)
-                                        sizes, res = new_sizes, promote(cache, new)
-                                        rs = primary_routines(cfg, res, wt.path)
-                                        accepted_summed += -total
-                                        accepted_total += -primary_delta if len(deltas) > 1 else -total
-                                        outcome, detail = "ACCEPT", f"{dtxt} commit {sha}"
+                                    elif agent.spent >= args.max_usd:
+                                        outcome, detail = "BUDGET", f"budget reached before review (${agent.spent:.2f})"
                                         break
+                                    else:
+                                        verdict = agent.review(review_prompt(r, src, diff, proposal.get("analysis", ""), dtxt, ticks_note))
+                                        log.event(kind="review", routine=r.name, verdict=verdict)
+                                        if verdict.get("verdict") != "EQUIVALENT":
+                                            issues = "; ".join(verdict.get("issues", [])) or verdict.get("analysis", "")[:300]
+                                            outcome, detail = f"REVIEW-{verdict.get('verdict')}", issues[:200]
+                                            feedback = f"Independent review verdict {verdict.get('verdict')}: {issues}\nFix the behavioural difference or decline."
+                                        else:
+                                            summary = (proposal.get("summary") or f"shrink {r.name}").strip()[:60]
+                                            ticks_line = f"Ticks: {ticks_note}\n" if ticks_note and not ticks_note.startswith("SKIP") else ""
+                                            msg = (
+                                                f"shrink({r.name}): {summary}\n\n"
+                                                f"Size: {dtxt} (total {total:+d} bytes)\n"
+                                                f"Review: EQUIVALENT ({getattr(cfg, 'reviewer_model')}); HW PENDING\n"
+                                                f"{ticks_line}\n"
+                                                f"{proposal.get('analysis', '').strip()[:1500]}\n\n"
+                                                f"Shrink-Agent-Model: {cfg.proposer_model}\n"
+                                            )
+                                            changed_files = [str(ed["file"]).replace("\\", "/") for ed in edits]
+                                            sha = wt.commit(msg, changed_files)
+                                            sizes, res = new_sizes, promote(cache, new)
+                                            rs = primary_routines(cfg, res, wt.path)
+                                            accepted_summed += -total
+                                            accepted_total += -primary_delta if len(deltas) > 1 else -total
+                                            outcome, detail = "ACCEPT", f"{dtxt} commit {sha}"
+                                            break
                     wt.revert()
                     if rnd < cfg.max_rounds and feedback:
                         if agent.spent >= args.max_usd:
