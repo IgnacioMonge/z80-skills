@@ -1,6 +1,6 @@
 # Project Overview
 
-Z80 Skills is a Codex plugin bundling eight engineering specialists, BridgeZX delivery, a domain
+Z80 Skills is a host-agnostic agent skill bundle packaging eight engineering specialists, BridgeZX delivery, a domain
 router and an adaptive workflow for Z80/ZX Spectrum C, assembly and mixed
 z88dk/SDCC projects. See the [skill catalog](../README.md#which-skill-do-i-need).
 

@@ -1,12 +1,14 @@
 # Changelog
 
-## [Unreleased]
-
-No published stable release or release tags are currently available in the
-repository; these entries track development toward the first published release.
+## [0.9.0] - 2026-12-04
 
 ### Added
 
+- Revamped public documentation across 7 languages (`README.md`,
+  `README.{es,fr,de,ru,zh-CN,ja}.md` and
+  `tools/shrink-agent/README.{es,fr,de,ru,zh-CN,ja}.md`), adding architecture
+  overview, host parity notes, and automated link/parity checks
+  (`scripts/test_docs_parity.py`).
 - `version` and `changelog` utility options in `route-z80`, `shrink-z80`,
   `optimize-z80`, and `audit-z80`, backed by `scripts/bundle_info.py`
   (`--version`, `--changelog`, `--limit`, `--all`, `--sections`, `--commits`,

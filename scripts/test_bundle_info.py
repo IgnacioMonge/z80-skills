@@ -37,28 +37,39 @@ class BundleInfoTest(unittest.TestCase):
         )
 
     def test_real_repo_changelog_limit_json(self) -> None:
-        proc = run_cli("--changelog", "--limit", "3", "--json")
+        manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+        proc = run_cli("--changelog", "--limit", "5", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         data = json.loads(proc.stdout)
         changelog = data["changelog"]
         self.assertTrue(changelog["available"])
-        self.assertEqual(changelog["shown_entries"], 3)
-        self.assertGreater(changelog["total_entries"], 3)
+        self.assertEqual(changelog["shown_entries"], 5)
+        self.assertGreater(changelog["total_entries"], 5)
         self.assertTrue(changelog["truncated"])
-        self.assertEqual(changelog["sections"][0]["heading"], "[Unreleased]")
+        heading = changelog["sections"][0]["heading"]
+        self.assertTrue(
+            heading == "[Unreleased]" or f"[{manifest['version']}]" in heading,
+            heading,
+        )
         entries = [
             entry
             for sec in changelog["sections"]
             for sub in sec["subsections"]
             for entry in sub["entries"]
         ]
-        self.assertEqual(len(entries), 3)
-        self.assertIn("scripts/bundle_info.py", entries[0])
+        self.assertEqual(len(entries), 5)
+        self.assertTrue(any("scripts/bundle_info.py" in entry for entry in entries))
 
     def test_real_repo_changelog_all_no_commits(self) -> None:
+        manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
         proc = run_cli("--changelog", "--all", "--commits", "0")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("## [Unreleased]", proc.stdout)
+        self.assertTrue(
+            "## [Unreleased]" in proc.stdout
+            or f"## [{manifest['version']}]" in proc.stdout,
+            proc.stdout,
+        )
+        self.assertIn("scripts/bundle_info.py", proc.stdout)
         self.assertNotIn("more entries; pass --all", proc.stdout)
         self.assertNotIn("Recent commits (git):", proc.stdout)
 
