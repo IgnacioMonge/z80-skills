@@ -252,6 +252,60 @@ class TechniqueExamplesTest(unittest.TestCase):
         # 30 T per step plus 30 T of period detection, minus the final JR.
         self.assertEqual(cycles, 20 + 60 * 65535 - 5 + 20)
 
+    @unittest.skipUnless(ASSEMBLER and TICKS, "requires sjasmplus and z88dk-ticks on PATH")
+    def test_documented_rld_nibble_extract(self):
+        payload = bytes(range(256))
+        _, ram = self.run_example(
+            "rld-nibble-extract",
+            "    ld hl,$8000\n    ld de,$a000\nrld_next:\n",
+            "    ld a,b\n    ld (de),a\n    inc de\n    ld a,c\n    ld (de),a\n    inc de\n"
+            "    inc l\n    jr nz,rld_next\n",
+            payload=payload,
+            reference="z80-techniques.md",
+            counter=5000000,
+        )
+        self.assertEqual(ram[0x8000:0x8100], payload)
+        for v in range(256):
+            self.assertEqual((ram[0xa000 + 2 * v], ram[0xa001 + 2 * v]), (v >> 4, v & 15), v)
+
+    @unittest.skipUnless(ASSEMBLER and TICKS, "requires sjasmplus and z88dk-ticks on PATH")
+    def test_documented_smc_opcode_toggle(self):
+        payload = bytes((10, 20, 30, 40))
+        _, ram = self.run_example(
+            "smc-opcode-toggle",
+            "    ld sp,$ff00\n"
+            "    ld hl,$8000\n    ld de,$a000\n    call smc_copy\n"
+            "    ld hl,$8003\n    ld de,$a004\n    call smc_copy\n"
+            "    ld hl,$8000\n    ld de,$a008\n    call smc_copy\n"
+            "    jp smc_done\n",
+            "smc_done:\n",
+            payload=payload,
+            reference="z80-techniques.md",
+        )
+        self.assertEqual(
+            ram[0xa000:0xa00c],
+            bytes((10, 20, 30, 40, 40, 30, 20, 10, 10, 20, 30, 40)),
+        )
+
+    @unittest.skipUnless(ASSEMBLER, "requires sjasmplus on PATH")
+    def test_documented_z80n_encoding_checks(self):
+        text = (REFERENCES / "z80n-next.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"```asm\n(.*?)\n```", text, re.S)
+        body, = [block for block in blocks if block.startswith("; example: z80n-encoding-checks\n")]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, binary = root / "z80n.asm", root / "z80n.bin"
+            source.write_text("    org 0\n" + body + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [ASSEMBLER, "--nologo", "--zxnext", f"--raw={binary}", str(source)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                binary.read_bytes(),
+                bytes.fromhex("ed 31 ed 8a 12 34 ed 23 ed 27 80 ed 93 ed 30"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

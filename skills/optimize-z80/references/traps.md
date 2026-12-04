@@ -17,6 +17,8 @@
 - Trusting compiler intuition without map/listing evidence.
 - Treating missing generated asm as a blocker.
 - `sizeof("literal")` under SDCC materializes the literal in the target binary; use a macro constant or host-side assert.
+- C23 `_BitInt(N)` under SDCC at widths other than 8 or 16 drags runtime masking/emulation helpers that bloat code and stack usage.
+- `--lospre-unsafe-read` under SDCC can issue speculative memory reads: unsafe around memory-mapped I/O, side-effecting ports, or unmapped/paged bank windows.
 - Judging a calling-convention change by the callee alone: fastcall/`__sdcccall(1)` often fatten every callsite; net = callee_saved - sum(callsite_growth) (signed `callee_delta + sum(callsite_deltas)`) from the linked map (measured case: promised win collapsed to 5 bytes across 11 callsites).
 - Accepting a candidate that fits one target but busts another target's resident ceiling or stack-gap floor; multi-target projects gate on ALL targets, same build.
 - Deferring the link-time byte gate: any block destined for a constrained target is assembled and linked with production flags in the phase it is written; qualitative ASM review cannot detect physical impossibility (measured case: a portable dispatch core cost +31 KiB resident and could never link).

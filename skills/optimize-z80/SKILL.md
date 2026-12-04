@@ -74,9 +74,11 @@ reports the limitation.
    independent lane is useful; pass selected briefs to `$workflow`.
 4. Commands/measurement: `references/terminal-blockers.md` and
    `references/measurement.md` only when executing or measuring.
-5. Technique references only for observed zones:
+5. Technique references only for observed zones (follow `recommended_references`
+   emitted by `preflight.py` alongside observed bottlenecks):
    `references/profiles-and-zones.md`, then the relevant one of
-   `references/z80-techniques.md`, `references/c-to-asm.md`,
+   `references/z80-techniques.md`, `references/z80n-next.md` (when `preflight.py`
+   detects target `next`/`+zxn`/`z80n`), `references/c-to-asm.md`,
    `references/z88dk-sdcc-abi.md`, `references/modern-spectrum-io.md`,
    `references/zx-spectrum-hardware.md`, or
    `references/zx-spectrum-models.md`.
@@ -85,6 +87,14 @@ reports the limitation.
 7. Toolchain experiments only: `references/toolchain.md`.
 8. `references/external-research.md` only when its trigger gate fires.
 9. `references/usage-examples.md` only when the user requests examples.
+10. Automatic stall escalation & plain-language opt-in: if `SAFE` candidates
+    do not resolve the user's bottleneck, automatically escalate read-only to
+    relevant deeper references (such as `references/demoscene-math.md`,
+    `references/generated-rendering.md`, `references/z80-techniques.md`
+    `MEDIUM`/`DANGEROUS` lanes) without waiting for the user to name expert
+    techniques; present any risk-tagged candidate (`undocumented`, `smc`,
+    `sp_abuse`, `interrupt_windows`, `rom_dependency`) in plain language
+    (gain, trade-off/risk, required verification) for explicit opt-in.
 
 For hot loops/data traversal, load `references/loops-and-data.md`; for math
 hotspots, `references/arithmetic.md` or `references/demoscene-math.md`. For

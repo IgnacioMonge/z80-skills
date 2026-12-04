@@ -61,16 +61,19 @@ class WorkflowIntegrationTest(unittest.TestCase):
     def test_workflow_uses_portable_builtin_agent_types(self) -> None:
         roles_text = ROLES.read_text(encoding="utf-8")
         roles = " ".join(roles_text.split())
-        agent_types = set(
+        task_names = set(
             re.findall(
-                r"^\| [^|]+ \| `[^`]+` \| `([^`]+)` \|$",
+                r"^\| [^|]+ \| `([^`]+)` \| [^|]+ \|$",
                 roles_text.split("\nSpawn every role", 1)[0],
                 re.MULTILINE,
             )
         )
-        self.assertEqual(agent_types, {"default", "worker", "explorer"})
+        self.assertEqual(task_names, {"explorer", "executor", "verifier"})
         self.assertIn("not from custom profiles", roles)
         self.assertNotIn("runtime-provided", roles)
+        self.assertIn("## Host adapters", roles_text)
+        for host in ("Codex", "Claude Code", "Gemini / Antigravity"):
+            self.assertIn(host, roles_text)
 
     def test_workflow_avoids_serial_controller_overhead(self) -> None:
         skill = (WORKFLOW / "SKILL.md").read_text(encoding="utf-8")
@@ -90,9 +93,11 @@ class WorkflowIntegrationTest(unittest.TestCase):
             "at least two concrete, bounded, independent workstreams",
             combined,
         )
-        self.assertIn("| `gpt-6.1-sol` | `medium` |", roles)
-        self.assertEqual(roles.count("| `gpt-6.1-sol` | `high` |"), 2)
-        self.assertIn("| `gpt-6.1-sol` | `xhigh` |", roles)
+        self.assertIn("| `standard` |", roles)
+        self.assertEqual(roles.count("| `strong` |"), 2)
+        self.assertIn("| `max-standard` |", roles)
+        self.assertNotIn("gpt-6.1-sol", combined)
+        self.assertNotIn("gpt-6-astra", combined)
         self.assertNotIn("sol_executor", combined)
 
     def test_z80_skills_delegate_without_widening_permissions(self) -> None:

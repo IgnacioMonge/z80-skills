@@ -16,7 +16,7 @@ Role types and model/effort selection live in [roles.md](roles.md).
    not one worker per file.
 2. Start independent workers together. Use at most two by default; add a third
    only for a genuinely separate workstream.
-3. Spawn each worker with `fork_turns="none"` and a self-contained capsule of
+3. Spawn each worker with fresh context (for example `fork_turns="none"` where supported) and a self-contained capsule of
    at most 400 words.
 4. Give each worker a task ID, outcome, ownership, acceptance criteria, source
    paths, validation, protected areas, return format, and stop condition.
@@ -70,7 +70,7 @@ to ten minutes rather than short polls or one open-ended wait. After each
 stretch, list live workers and chase any that finished without reporting.
 
 Resume an existing worker for answers, `NEEDS_CONTEXT`, retries, and repairs
-through the runtime's follow-up tool (Codex multi-agent V2: `followup_task`);
+through the runtime's follow-up tool (for example `send_message` or `followup_task`, per the live tool schema);
 the live tool list wins over this name. Spawn a fresh worker only for
 replacement or a model change under `roles.md`.
 

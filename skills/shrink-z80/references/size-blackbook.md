@@ -42,9 +42,15 @@ preconditions, proof obligations, danger tag (`smc`, `sp_abuse`, `undocumented`,
   1 byte each instead of N separate call/jp shims.
 - Operand-as-data: small constants can live inside the swallowed operand bytes,
   or code bytes can double as table entries.
+- 1-bit SMC opcode toggling (`XOR $08`): patch a single instruction byte in RAM
+  to collapse symmetric routines without duplicating loops or branching:
+  `INC HL`/`DEC HL` (`$23`/`$2B`), `JR NZ`/`JR Z` (`$20`/`$28`),
+  `LDI`/`LDD` (`$A0`/`$A8`), `SCF`/`CCF` (`$37`/`$3F`). Tag `smc`.
 - Preconditions: the swallowed load's side effect (a dead HL/A write) is
   provably harmless at every entry; no flag dependency crosses the skip; the
-  pattern is wrapped in a named macro (e.g. `SKIP2`) so intent stays visible.
+  pattern is wrapped in a named macro (e.g. `SKIP2`) so intent stays visible;
+  for opcode toggling, code executes in writable RAM and no ISR observes a
+  half-updated direction/state.
 - Reject if: maintainability policy forbids it outside generated code, or any
   debugger/single-step assumption inspects the region.
 - Validation: listing shows exact bytes; every entry point exercised by a test;
@@ -67,6 +73,15 @@ preconditions, proof obligations, danger tag (`smc`, `sp_abuse`, `undocumented`,
 - Shadow set as free storage: `exx` / `ex af,af'` hold a second working set
   across a leaf region — only when ISR ownership of the shadow set is settled
   project-wide (state the owner in the candidate).
+- `EX (SP),HL` inline arguments (`primm`) & 2-byte coroutine yield: place an
+  inline string/table immediately after `CALL helper`, extract/advance PC via
+  `ex (sp),hl`, and `ret` past it (saves 3 B `LD HL,addr` per repeated site);
+  or use `ex (sp),hl; ret` (2 B, 29 T) as a cooperative coroutine switch.
+  *Hard warning*: incompatible with `call/ret`->`jp` tail-call optimization and
+  breaks static callgraph/census tools (`asm_callgraph.py`, `winner_census.py`).
+- `RLD`/`RRD` non-BCD nibble extraction: rotates 4-bit nibbles between `(HL)`
+  and `A` low nibble (2 B, 18 T); deletes `SRL`/`AND` loops for packed nibbles
+  or 4-pixel scroll, but mutates `(HL)` in place unless restored (3rd `RLD`).
 - Validation: flags dead-on-entry/exit proven from listing; ISR shadow-register
   contract quoted from project docs, not assumed.
 
@@ -99,6 +114,16 @@ preconditions, proof obligations, danger tag (`smc`, `sp_abuse`, `undocumented`,
   adds 1 extra byte per instruction (2 bytes total per register move/ALU vs 3-4
   bytes for `(nn)` or `(ix+d)` traffic); count per access, not per routine.
 - `sll` (shift left, set bit 0) where the stray 1-bit is wanted or masked free.
+- `IN F,(C)` (`ED 70`, 2 B, 12 T): reads port `BC` into `S/Z/H/P/V/N` flags
+  without modifying `A` (official `TST` on R800); ideal for polling busy/VSYNC
+  ports when `A` must stay live.
+- Generalized `DDCB`/`FDCB` copy-to-register (`RLC/RRC/RL/RR/SLA/SRA/SLL/SRL/RES/SET (IX+d),r`):
+  updates indexed memory and copies the result into `r` in 4 B / 23 T instead of
+  separate read-modify-write sequences (many assemblers require `DB` or macros).
+- **`REJECTED_TRAP` — `I` register as 8-bit scratch (`LD I,A` / `LD A,I`)**:
+  saving 1 B / 4 T vs RAM `(nn)` is almost never worth it — crashes `IM 2`,
+  induces 128K ULA *snow* whenever `I` enters `$40–$7F`, and suffers the NMOS
+  Z80 `LD A,I` `P/V` flag IRQ race. Keep variables in RAM or `IXH/IXL`.
 - Preconditions: target CPUs pinned (genuine Z80 and Next core implement these;
   state the support matrix and any emulator the team uses); no toolchain
   peephole rewrites the prefix form; IY not owned by the runtime/ISR
@@ -145,6 +170,8 @@ preconditions, proof obligations, danger tag (`smc`, `sp_abuse`, `undocumented`,
 - Preconditions: full string inventory measured (dedup first — packing a
   duplicate double-counts against `literal_dup_scan.py` findings); strings are
   read-only; no code indexes into string interiors.
+  For >300–500 B of resident English/UI text when no shared LZ codec is already
+  linked, `Smaz` / `Huffmunch` / BPE can be compared against 5/6-bit digrams.
 - Reject if: strings are patched at runtime, or the same strings are candidates
   for deletion/dedup with better net.
 - Validation: golden vectors decoder-vs-original for every string; byte math in

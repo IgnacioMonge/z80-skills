@@ -60,17 +60,18 @@ questions. Mark `EXPERIMENTAL` where noted.
 
 When the target matrix includes Next and policy allows Z80N:
 
-- `mul d,e` can delete software multiply helpers (map-check libpull first).
-- `push imm` / compact load forms can shrink init tables and prologue noise.
-- DMA / copper / layer2 blits move work out of CPU code — count **driver**
-  bytes and bank setup, not only the removed CPU loop.
-- Keep a **classic fallback** size for multi-target; Next-only wins must not
-  bust 48K ceilings (multi-target gate).
+- `mul d,e` (`ED 30`, 2 B / 8 T) deletes software multiply helpers on Next-only builds.
+- `add hl,a` / `add de,a` / `add bc,a`, `swapnib`, `mirror a`, `test imm8`, `pixeldn`, `pixelad`, `jp (c)`, and `ldirx`/`ldpirx` save bytes across math, bitops, and graphics.
+- `push imm16` (`ED 8A hi lo`) is **big-endian** — verify byte order in generators/SMC. See [Z80N Next reference](../../optimize-z80/references/z80n-next.md).
+- Keep a **classic fallback** size for multi-target; Next-only wins must not bust 48K ceilings (multi-target gate).
 
 ## F. Compression and asset pipelines (net accounting)
 
-- Codecs to compare when tooling exists: ZX0, ZX7, LZSA, aPLib, Exomizer,
-  megaLZ, Bitfire-style streaming. Prefer what the **project already ships**.
+- Codecs to compare when tooling exists:
+  - **ZX0 / Salvador**: standard 68 B Z80 depacker; [Salvador](https://github.com/emmanuel-marty/salvador) produces ZX0 bitstreams orders of magnitude faster during builds.
+  - **ZX2 / ZX5**: `ZX2` drops to ~48–56 B depacker for extreme tiny-resident budgets (lower ratio on large blobs); `ZX5` adds multi-offset matching (88 B std / 158 B turbo, **clobbers `HL'`**: unsafe across BASIC/ISR unless owned).
+  - **upkr** (`exoticorn/upkr` + Ped7g Z80 depacker): LZ + rANS achieving Shrinkler-class ratios (supersedes Shrinkler on Z80), at the cost of much slower decompression and probability-state RAM workspace.
+  - **apultra / LZ48 / LZ49 / LZSA / Exomizer / megaLZ / Bitfire-style**: `apultra` (optimal aPLib); `LZ48`/`LZ49` (~83–110 B depackers) and `LZSA1` favor maximum decode speed when load CPU time dominates. Prefer what the **project already ships**.
 - Net_storage = original - (packed + decoder share + call glue).
   Report exclusive workspace/stack separately as RAM_peak_delta; never fold
   storage and peak-RAM domains or report packed size alone.
@@ -81,6 +82,17 @@ When the target matrix includes Next and policy allows Z80N:
   interpreter once; reject if only 1-2 streams exist.
 - Generate assets at build time (PC tools) rather than shipping general
   runtime editors/packers.
+
+### Compressibility-oriented code layout
+
+Apply **only** when the declared pressure target is **packed storage** (TAP,
+disk, or compressed cartridge payload); **reject** when the pressure target is
+uncompressed resident RAM. For packed executables (under `ZX0` or `upkr`),
+consistent register allocation across similar routines, avoiding one-off clever
+tricks that break LZ matches, and empirically testing `JR` (identical short-loop
+offsets repeat) vs `JP` (shared targets vs address entropy) can reduce packed
+bytes even if raw uncompressed bytes rise slightly. Always verify via
+`net_compression_check.py`.
 
 ## G. Math, tables, and generative data
 
@@ -99,7 +111,10 @@ When the target matrix includes Next and policy allows Z80N:
 - Stack dispatch (`push hl; ret`) vs `jp (hl)` under register pressure.
 - Sparse `switch`: SDCC tables can be worse than explicit cascades — inspect
   **generated** ASM of the current build, not source aesthetics.
-- RST amortization only when vector ownership is free on **all** targets.
+- RST amortization and bytecode VMs: break even only when
+  `N * (3 - token_bytes) > interpreter_bytes + dispatch_table_bytes` (typically
+  >25–40 repeated call sequences for a 40–90 B interpreter) and vector
+  ownership is free on **all** targets (never 48K ROM-owned `RST` slots).
 
 ### Compact ordered state-machine rows (`arch`, `REQUIERE BUILD`)
 

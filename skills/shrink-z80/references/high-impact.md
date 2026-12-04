@@ -79,21 +79,41 @@ threshold (user figure, else 30 B net). Put smaller ones in one tail line.
 - Measure the speed cost with `z88dk-ticks` and report it. A slower hot path
   is a tradeoff for the user, not a free win.
 
-## Then, only when the census or user points there
+## 7. C/CRT global levers -> pragmas, preserved regs, static locals
+
+- **z88dk CRT/clib pruning**: when `preflight_scan.py` flags `z88dk_crt_pragmas`
+  or the map shows stdio/heap drag, check `CLIB_OPT_PRINTF` (restrict active
+  format specifiers), `CLIB_MALLOC_HEAP_SIZE = 0`, `CLIB_STDIO_HEAP_SIZE = 0`,
+  `CLIB_EXIT_STACK_SIZE = 0`, and `CRT_ENABLE_RESTART = 0` in `c-patterns.md`.
+  Verify exit/restart behavior and no hidden `malloc`/`atexit` calls.
+- **SDCC ABI & frame levers**: when `sdcc_abi_levers` triggers or `[frame_idioms]`
+  is dense, evaluate `__preserves_regs(...)` on stable ASM/leaf callees,
+  `--callee-saves` on multi-callsite utilities (applying the net-across-callsites
+  rule), and `static` locals on non-recursive, non-ISR leaf functions to drop
+  `IX` frame prologues and `DD` prefixes.
+
+## Then, when the census, triggers, stall, or user points there
 
 - `arch`: protocol skeletons, data-driven state machines, buffer lifetimes.
   If repeated state branches dominate, consult only the compact ordered
   state-machine subsection of [playbook H](size-playbook-extended.md#h-control-flow-and-dispatch-density)
   for that `arch` candidate.
-- `libpull`: run `libpull_scan.py` only when `[mass]` shows runtime-library
-  modules at or above the threshold. If a referenced member pulls unrelated
-  routines, check [archive granularity](c-patterns.md#archive-member-extraction-granularity-requiere-build).
+- `libpull`: run `libpull_scan.py` when `[mass]` shows runtime-library modules at
+  or above the threshold, or when `z88dk_crt_pragmas` fires. If a referenced
+  member pulls unrelated routines, check
+  [archive granularity](c-patterns.md#archive-member-extraction-granularity-requiere-build).
 - `data`/`compress`: strings, tables and assets, counted net of decoder,
-  glue and workspace (`net_compression_check.py`).
-- Micro lanes, black-belt and external research run only when the user names
-  them: `asm-micro.md`, `size-blackbook.md`, `size-playbook-extended.md`,
-  `external-research.md`. Only the targeted `arch` subsection above is exempt;
-  it does not open the rest of the extended playbook.
+  glue and workspace (`net_compression_check.py`). Activate automatically when
+  `compression_pipeline` triggers or data mass dominates.
+- **Z80N / Next**: when `z80n_next_surface` triggers (`+zxn`, `z80n`), check
+  [Z80N Next reference](../../optimize-z80/references/z80n-next.md) under the
+  multi-target gate.
+- **Stall escalation (read-only)**: micro, black-belt, and extended playbook
+  (`asm-micro.md`, `size-blackbook.md`, `size-playbook-extended.md`) run when
+  the user names them OR automatically when the SAFE pass above fails to meet
+  the requested byte goal or yields nothing above threshold. Never apply
+  advanced/trade-off candidates without plain-language user opt-in.
+- `external-research.md`: run only when a research trigger in `dispatcher.md` fires.
 
 Winners can subsume each other: moving a routine removes its idiom and ABI
 counts. Re-run the census after each accepted family.

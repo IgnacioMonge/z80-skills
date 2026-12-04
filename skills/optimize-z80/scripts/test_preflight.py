@@ -105,6 +105,45 @@ class PreflightTest(unittest.TestCase):
             self.assertEqual(data["artifacts"]["generated_asm"], [])
             self.assertEqual(data["freshness"]["newest_artifact"], "build/game.sna")
 
+    def test_detects_next_z80n_and_recommends_references(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "build.sh").write_text("zcc +zxn -compiler=sdcc main.c\n", encoding="utf-8")
+            (root / "main.c").write_text(
+                "/* +zxn build */\n"
+                "void fast_leaf(void) __preserves_regs(d, e);\n"
+                "#pragma callee_saves fast_leaf\n"
+                "int main(void) { return 0; }\n",
+                encoding="utf-8",
+            )
+            (root / "cfg.cfg").write_text("zcc +zxn -compiler=sdcc main.c\n", encoding="utf-8")
+            data = json.loads(subprocess.check_output([sys.executable, str(MODULE), str(root), "--json"], text=True))
+            self.assertEqual(data["target"]["target"], "next")
+            self.assertIn("next", data["content_hints"])
+            self.assertIn("preserves-regs", data["abi_hints"])
+            self.assertIn("callee-saves", data["abi_hints"])
+            refs = {item["ref"] for item in data["recommended_references"]}
+            self.assertTrue(
+                {"references/z80n-next.md", "references/z88dk-sdcc-abi.md", "references/toolchain.md"}.issubset(refs),
+                refs,
+            )
+
+    def test_detects_compression_and_bitint_hints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "pack.c").write_text(
+                "_BitInt(12) x = 1;\n/* upkr + salvador */\n",
+                encoding="utf-8",
+            )
+            (root / "src" / "pack.asm").write_text("; depack upkr stream via salvador\n  ret\n", encoding="utf-8")
+            data = json.loads(subprocess.check_output([sys.executable, str(MODULE), str(root), "--json"], text=True))
+            self.assertIn("compression", data["content_hints"])
+            self.assertIn("bitint", data["content_hints"])
+            refs = {item["ref"] for item in data["recommended_references"]}
+            self.assertIn("references/asset-representation.md", refs)
+            self.assertIn("references/traps.md", refs)
+
 
 if __name__ == "__main__":
     unittest.main()

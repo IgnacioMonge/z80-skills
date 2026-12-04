@@ -31,7 +31,9 @@ coverage never means a technique is proven faster in the current project.
 | Incremental stepping and fixed point | Developed | [Incremental math](arithmetic.md#incremental-coordinates-and-error-accumulators); rounding and drift |
 | Small-domain, nibble and symmetry tables | Developed | [Lookup tradeoffs](arithmetic.md#small-domain-and-decomposed-lookup-tables); decomposition proof |
 | SMC, shadow registers, stack fill, indirect dispatch | Developed | [Core techniques](z80-techniques.md); existing policy/ABI gates |
-| Index halves, SLL, OUT zero, R sampling | Developed | [CPU-specific techniques](z80-techniques.md#undocumented-registers-as-loop-machinery); pinned CPU and live flags |
+| Index halves, SLL, IN F,(C), DDCB/FDCB copy-to-reg, OUT zero, R sampling | Developed | [CPU-specific techniques](z80-techniques.md#undocumented-registers-as-loop-machinery) and [IN F,(C) / DDCB](z80-techniques.md#in-fc-and-ddcbfdcb-copy-to-register); pinned CPU and live flags |
+| RLD/RRD non-BCD nibble operations | Developed | [Nibble rotation](z80-techniques.md#rld-and-rrd-non-bcd-nibble-operations); writable `(HL)` and 18 T cost |
+| 1-bit SMC opcode toggling and EX (SP),HL coroutines/inline args | Mentioned | [SMC opcode toggle](z80-techniques.md#smc-immediates-and-jr-offsets) and [size-blackbook](../../shrink-z80/references/size-blackbook.md#3-demo-grade-flagregister-idioms); RAM-only/DI and tail-call/callgraph limits |
 | ROM constants, overlapping code, self-destructing init | Mentioned | [Size families](z80-techniques.md#size-dark-art-families-condensed-index); individual implementations remain project-specific |
 | DAA conversion tricks and packed-string decoders | Mentioned | Same size-family index; no exhaustive flags/decoder treatment |
 
@@ -58,7 +60,8 @@ coverage never means a technique is proven faster in the current project.
 | AY resource arbitration, write events and ready-frame queues | Developed | [Audio/queues](audio-and-frame-queues.md); chip backend and real presentation service remain project-specific |
 | Generated event timelines and parameter tracks | Developed | [Timeline assets](timeline-assets.md); source format, timebase and exporter correctness must be verified |
 | Full line/polygon rasterizers and swept-collision implementations | Absent | Bounds/contact contracts are covered; complete clipping/fill/continuous collision engines are not |
-| Next DMA/Z80N/hardware-sprite recipes | Absent | Separate core/peripheral evidence required; no transfer from classic Spectrum |
+| Z80N extended opcodes (Next CPU size/speed surface) | Developed | [Z80N Next reference](z80n-next.md); Next-only builds or `#ifdef` isolation, `PUSH nn` big-endian pitfall |
+| Next DMA/Copper/hardware-sprite recipes | Absent | Separate peripheral/driver evidence required; no transfer from classic Spectrum |
 | MSX/CPC/other peripheral acceleration recipes | Absent | Core Z80 techniques apply; VDP/CRTC/device recipes are outside current references |
 
 ## Research And Evidence

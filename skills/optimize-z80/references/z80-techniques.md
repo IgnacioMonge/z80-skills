@@ -144,6 +144,34 @@ speed. Inspiration: [Stih's ASM case predicates](https://tomaz-stih.co.uk/articl
 - Validation: map proves RAM/current bank; emulator/hardware run covers patch and unpatch paths; comment invariant at patch site.
 - Fallback: table lookup, register setup, or duplicate specialized routines.
 
+**1-bit SMC opcode toggling (`XOR $08`)**: symmetric Z80 opcode pairs differ
+only in bit 3 (`$23`/`$2B` `INC HL`/`DEC HL`, `$20`/`$28` `JR NZ`/`JR Z`,
+`$A0`/`$A8` `LDI`/`LDD`, `$37`/`$3F` `SCF`/`CCF`). Patching the opcode byte in
+RAM with `XOR $08` collapses two mirrored routines into one without an inner
+branch. Apply strict RAM-only, `DI`/no-ISR-race, and explicit `smc` gates.
+
+```asm
+; example: smc-opcode-toggle
+smc_copy:
+    ld b,4
+smc_loop:
+    ld a,(hl)
+    ld (de),a
+    inc de
+smc_step:
+    inc hl
+    djnz smc_loop
+    ld a,(smc_step)
+    xor $08
+    ld (smc_step),a
+    ret
+```
+
+Calling `smc_copy` from `$8000` copies 4 bytes forward and flips `smc_step`
+from `INC HL` (`$23`) to `DEC HL` (`$2B`); calling again from the last element
+copies backward and restores `INC HL`. `scripts/test_technique_examples.py`
+assembles and exercises both forward and reverse directions under `z88dk-ticks`.
+
 ### square-table / reciprocal math
 
 - Lane: MEDIUM
@@ -309,6 +337,49 @@ operations. See [DD/FD opcode research](https://worldofspectrum.org/faq/referenc
 Sources: [CB opcode research](https://worldofspectrum.org/faq/reference/z80reference.htm),
 [Zilog shift timing](https://www.zilog.com/docs/z80/um0080.pdf) (same CB access
 costs), and [Charles's physical NMOS/CMOS tests](https://www.smspower.org/forums/11212-CPUQuestions#52404).
+
+### IN F,(C) and DDCB/FDCB copy-to-register
+
+- Lane: DANGEROUS; `undocumented`, explicit opt-in and pinned CPU/core.
+- Pattern (`IN F,(C)`, `ED 70`, 2 B / 12 nominal T): reads I/O port `BC` and
+  updates `S/Z/H/P/V/N` (`C` preserved) without modifying `A` (official `TST`
+  on R800). Ideal for port status polling when `A` holds live data.
+- Pattern (`DDCB`/`FDCB` copy-to-register): indexed bit/shift ops other than
+  `BIT` (`RLC/RRC/RL/RR/SLA/SRA/SLL/SRL/RES/SET (IX+d),r`) write memory *and*
+  copy the result into `r` in 4 B / 23 nominal T instead of 7 B / 42 T.
+- Reject if: a supported CPU/emulator lacks undocumented fidelity, assemblers
+  require raw `DB` encoding and maintainability rules forbid it, or port reads
+  have side effects not checked.
+- Fallback: `IN A,(C); OR A` saving `A`, or `LD A,(IX+d)` + op + `LD (IX+d),A`.
+
+### RLD and RRD non-BCD nibble operations
+
+- Lane: SAFE to MEDIUM (official Z80 instructions `ED 6F` / `ED 67`; 2 B, 18 nominal T).
+- Targets: all Z80.
+- Preconditions: `(HL)` is writable RAM (because `RLD`/`RRD` mutate `(HL)` in
+  place unless restored); cycle budget accepts 18 T per step.
+- Pattern: `RLD` rotates the low nibble of `A` and both nibbles of `(HL)` left;
+  `RRD` rotates right. Beyond BCD math, this unpacks nibbles for hex/attribute/tile
+  decoders or shifts 4-pixel bitmap rows horizontally across memory.
+- Trade-off: 18 T is slow in tight inner pixel loops compared to pre-shifted
+  tables, and a non-destructive read requires restoring `(HL)` with a third
+  rotation.
+- Fallback: `AND`/`SRL`/`RRCA` in registers or nibble lookup tables.
+
+```asm
+; example: rld-nibble-extract
+    xor a
+    rld
+    ld b,a
+    rld
+    ld c,a
+    rld
+```
+
+Given `(HL) = v`, this 9-byte / 66 nominal T sequence extracts `B = v >> 4` and
+`C = v & 15`, leaving `A = 0` and `(HL)` restored identically to `v`.
+`scripts/test_technique_examples.py` checks all 256 input values under
+`z88dk-ticks`.
 
 ### R sampling and refresh
 

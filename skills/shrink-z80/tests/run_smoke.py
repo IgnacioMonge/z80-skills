@@ -269,6 +269,20 @@ def main() -> int:
         rep = (SKILL / "references" / "reporting.md").read_text(encoding="utf-8")
         assert "Net_storage" in rep and "Workspace/stack/BSS peak delta" in rep
         assert "Multi-Target Gate" in rep
+        assert "Plain-Language Decision Split" in rep
+
+        # auto_triggers in preflight_scan.py
+        auto_dir = root / "auto_triggers_proj"
+        auto_dir.mkdir()
+        (auto_dir / "Makefile").write_text("CC = zcc +zxn -compiler=sdcc\nPACK = salvador\n", encoding="ascii")
+        (auto_dir / "app.c").write_text(
+            "void leaf(void) __preserves_regs(d, e);\nint main(void) { return 0; }\n",
+            encoding="ascii",
+        )
+        auto_out = run(str(SKILL / "scripts" / "preflight_scan.py"), str(auto_dir))
+        trig_block = auto_out.split("[auto_triggers]", 1)[1]
+        for expected in ("z88dk_crt_pragmas:", "sdcc_abi_levers:", "z80n_next_surface:", "compression_pipeline:"):
+            assert expected in trig_block, trig_block
 
         # --- P3: freshness per-unit + net checker ---
         per_unit = root / "per_unit"

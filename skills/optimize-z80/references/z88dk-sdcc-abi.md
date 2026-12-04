@@ -10,8 +10,9 @@ Before proposing `fastcall`, `callee`, `__sdcccall(N)`, or a handwritten asm bou
 - function prototype visible to C
 - input register and stack contract
 - return register contract
-- preserved registers
-- IX / IY ownership
+- preserved registers (`__preserves_regs(...)` declarations if any)
+- `--callee-saves` / `#pragma callee_saves` scope
+- IX / IY ownership (`--fomit-frame-pointer`, `static` non-reentrant leaf locals)
 - whether varargs or struct returns are involved
 
 If any of these are unknown, downgrade the candidate.
@@ -51,6 +52,8 @@ Do not recommend inline asm as a casual fix for calling-convention or register-a
 - standard-library pulls for short fixed operations
 - `sdcc_ix` versus `sdcc_iy` trade-off
 - `--reserve-regs-iy` side effects
+- missing `__preserves_regs(...)` on stable ASM/leaf callees (audit callee listing on every edit to prevent silent corruption)
+- `--callee-saves` candidate utilities evaluated across all callsites (net savings require >=3 callers)
 
 ## Artifact Set To Request
 

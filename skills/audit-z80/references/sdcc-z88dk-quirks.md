@@ -34,6 +34,10 @@ Use this file for `toolchain`, `abi`, `asm`, `copt`, generated-code suspicion, i
 ## Optimizer and copt suspicion
 
 - `--opt-code-size` and high `--max-allocs-per-node` can materially change generated Z80. Treat pre/post-build `.asm` diffs as part of review when enabled.
+- `--lospre-unsafe-read` allows speculative memory reads during redundancy elimination; forbid or fence around memory-mapped I/O, contended ports, and banked memory slots where a read has side effects or hits unmapped space.
+- `--peep-return` is enabled unless `--debug` disables it; check whether `--debug` crept into release flags or skewed analysis size.
+- `__preserves_regs(...)` promises are unchecked across standalone ASM: verify the callee's assembled `.lst` never writes any declared register on any path.
+- `static` local variables introduced to avoid `IX` frames permanently allocate BSS and break re-entrancy/recursion/ISR safety: audit every caller including ISRs.
 - Do not assert a specific optimizer bug without the generated instructions. Use `SUSPICIOUS` and request `.asm/.lst` when a known-risk flag combination meets `fastcall`, inline ASM, or naked wrappers.
 - copt rules are textual transformations. Audit flags, labels, fall-through, stack, and register liveness for every custom rule that touches in-scope code.
 
@@ -41,6 +45,7 @@ Use this file for `toolchain`, `abi`, `asm`, `copt`, generated-code suspicion, i
 
 - `uint8_t` arguments and packed stack bytes at ABI boundaries.
 - `int`, `size_t`, or pointer arithmetic in loops that the source expects to be byte-sized.
+- C23 `_BitInt(N)` at widths other than 8/16 (triggers software masking/emulation bloat).
 - `switch`, pointer tables, string tables, and `static const char *` arrays.
 - Calls to `strlen`, `strcmp`, `memcpy`, `memset`, `printf`, arithmetic helpers, and one-callsite wrappers.
 - `__naked` functions. The user must supply return instruction, prologue/epilogue, register preservation, and ISR return form.

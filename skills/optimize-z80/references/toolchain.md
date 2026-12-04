@@ -22,6 +22,8 @@ SDCC/zsdcc introspection (also load `z88dk-sdcc-abi.md` when changing linkage or
 - `--dumpraw`
 - `--cyclomatic`
 - `--peep-file`
+- `--peep-return` (compacts exit/return blocks; disabled automatically when `--debug` is active)
+- `--lospre-unsafe-read` (permits speculative reads during redundancy elimination; **unsafe** with memory-mapped I/O, contended ports, or paged banks with read side effects)
 - `--codeseg`, `--constseg`
 
 sjasmplus ASM-first standard:
@@ -130,11 +132,16 @@ Reject whole-file autopatching, including `-asm` output (it expands macros and i
 
 - z88dk-z80nm: object/library symbol inventory
 - z88dk-dis: post-link symbolic disassembly
-- z88dk-ticks: microbench kernels
+- z88dk-ticks: microbench kernels (no ULA contention)
+- Fuse `--profile-map` / `profile2map` and ZEsarUX profiler: real T-state profiling (with Spectrum contention) mapped to `.map` symbols plus dead-code coverage
+- `strop` (`omarandlorraine/strop`): stochastic/brute-force Z80 superoptimizer for pure <10-instruction leaf kernels (models no ABI/contention; require exhaustive domain equivalence checks)
+- `upeepz80` (`avwohl/upeepz80`): external lowercase-ASM peephole optimizer (`jp`->`jr`, `djnz`, dead stores, tail calls); verify assembler dialect and flag/register liveness before keeping output
+- `RASM` (`EdouardBERGE/rasm`): fast assembler with built-in inline crunchers (`LZ48/49`, `ZX0`, `LZSA1/2`, `aPLib`, `Exomizer`); use when the project already builds with RASM
+- `SingleStepTests/z80` + Z3/SMT: hardware-derived single-step CPU vectors + formal equivalence verification for pure ASM leaf kernels (upgrade path beyond LLM-only review in `tools/shrink-agent`)
 - DeZog: source/listing debug with z88dk/sld artifacts
-- Fuse/Spectrum debugger: runtime validation
 - Emulicious: methodology reference for profiler/coverage on Z80-like systems
 - Spectrum Analyser: frame trace/memory diff/I/O analysis reference
+- Scope exclusions: `jacobly0/llvm-project` (`ez80-clang`) + `fasmg` (LTO/machine outlining) target eZ80/TI-84 CE pipelines rather than classic Z80/Spectrum defaults; `oisee/z80-optimizer` (CUDA) is not recommended (GPU dependency and unverified outputs recorded in `antique-toy-review.md`).
 
 ## Listings Missing
 

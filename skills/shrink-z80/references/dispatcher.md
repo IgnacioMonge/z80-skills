@@ -32,9 +32,14 @@ queue, not confirmed savings.
 
 - `preflight`: baseline only, then stop.
 - `scan`: freshness gate, `winner_census.py`, then the winner families of
-  `high-impact.md` in census order, above the materiality threshold. Other
-  scanners run only when the census points at their category. Then use
-  `blind-spots.md` and `reporting.md`.
+  `high-impact.md` in census order, above the materiality threshold, plus any
+  `[auto_triggers]` from `preflight_scan.py`. Other scanners run only when the
+  census or triggers point at their category. If SAFE wins fail to meet the
+  goal (or none survive), escalate automatically in read-only mode to
+  `size-playbook-extended.md`, `size-blackbook.md`, and `asm-micro.md` without
+  waiting for the user to name `blackbelt` or `micro`. Then use
+  `blind-spots.md` and `reporting.md` (splitting Safe vs Plain-Language Opt-In
+  items).
 - `diverge`: cover every applicable high-yield lane, using
   `agent-orchestration.md` only where independent lanes add value, then
   `blind-spots.md` and `reporting.md`.
@@ -78,10 +83,13 @@ queue, not confirmed savings.
 
 1. Fix the pressure target, threshold and baseline.
 2. Run the census per target; work the winner families of `high-impact.md`.
-3. Then architecture, library pulls or data, only where the census or user
-   points.
-4. Micro, dedup, black-belt or external research only when the user names
-   them, or when a concrete uncertainty blocks a winner.
+3. Then architecture, library pulls, CRT/SDCC levers, or data/compression
+   where the census, `[auto_triggers]`, or user points.
+4. Micro, dedup, black-belt, or external research run automatically (read-only)
+   when SAFE candidates fall short of the goal or yield nothing above threshold,
+   when the user names them, or when a concrete uncertainty blocks a winner.
+   Present advanced/trade-off candidates in plain language for explicit user
+   opt-in before any edit.
 
 For explicitly broad or exhaustive work, cover every applicable high-yield
 lane; collapse irrelevant lanes into one concise `n/a` note rather than

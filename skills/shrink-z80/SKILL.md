@@ -35,10 +35,22 @@ exact limitation and continue directly without claiming delegated execution.
 - `scan` (default): the winner pass in `references/high-impact.md`. Each
   kept candidate saves at least the materiality threshold: the user's figure,
   else 30 B net on the pressure target. Smaller ones go in one tail line.
+  Automatic 3-level discovery (never require non-ASM users to name expert modes):
+  1. **Preflight-triggered**: inspect any `[auto_triggers]` surfaced by
+     `preflight_scan.py` (z88dk CRT/clib pragmas, SDCC ABI/frame levers, Z80N
+     Next surface, compression/compressibility). Skip global scans for a local,
+     source-only single-routine pass.
+  2. **Stall escalation**: run SAFE lanes first; if they already satisfy the
+     user's goal, stop. If SAFE lanes fall short or yield nothing above the
+     threshold, automatically escalate (read-only) to
+     `references/size-playbook-extended.md`, `references/size-blackbook.md`,
+     and `references/asm-micro.md`.
+  3. **Plain-language opt-in**: never apply `AGGRESSIVE`, `DANGEROUS`,
+     `EXPERIMENTAL`, or `undocumented` ideas without explaining gain,
+     trade-off/risk, and required verification in plain language first.
 - Focused: `deadcode`, `dedup`, `micro`, `data`, `compress`, `refactor`,
-  `arch`, `libpull`, `blackbelt`, `reserve`. Micro-level lanes (`micro`,
-  `dedup`, `blackbelt`, `asm-micro.md`, `z80_pattern_scan.py`,
-  `literal_dup_scan.py`) run only when the user names that mode.
+  `arch`, `libpull`, `blackbelt`, `reserve` (usable directly on request, or
+  reached automatically on `[auto_triggers]` / SAFE stall).
 - `diverge`: force a broad candidate search but retain normal proof gates.
 - `agent`: only on an explicit request to apply savings or to run
   shrink-agent (`tools/shrink-agent/shrink_agent.py`). Because shrink-agent
@@ -88,9 +100,13 @@ incomplete.
    It ranks `[overlay_only]`, `[unreferenced]`, `[abi_cleanup]` and
    `[frame_idioms]` above the threshold, plus `[mass]` for where large code
    sits. `<python>` is the host interpreter described above.
-4. Work the winner families in `references/high-impact.md` in census order.
-   Run `libpull_scan.py`, `deadcode_scan.py` or `preflight_scan.py` only when
-   the census or the user points at that category.
+4. Work the winner families in `references/high-impact.md` in census order,
+   plus any `[auto_triggers]` surfaced by `preflight_scan.py`. Run
+   `libpull_scan.py`, `deadcode_scan.py`, or `preflight_scan.py` when the
+   census, target scope, or stall escalation points at that category. If SAFE
+   lanes fall short of the user's goal, escalate read-only to
+   `size-playbook-extended.md`, `size-blackbook.md`, and `asm-micro.md` and
+   present trade-offs in plain language.
 5. Read `references/agent-orchestration.md` only when independent winner
    families add value, then pass selected briefs to `$workflow`.
 6. Read `references/external-research.md` only when a research trigger in

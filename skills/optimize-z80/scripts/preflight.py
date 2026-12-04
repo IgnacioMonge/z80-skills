@@ -241,12 +241,18 @@ def content_hints(root: Path):
             abi.add("sdcccall")
         if "__naked" in t:
             abi.add("naked")
+        if "__preserves_regs" in t:
+            abi.add("preserves-regs")
+        if re.search(r"(?:callee_saves|--callee-saves)\b", t):
+            abi.add("callee-saves")
         if re.search(r"\b(?:sdcc|zsdcc)\b|--dump-i-code|--dump-graphs|--peep-file", t):
             toolchain.add("sdcc")
         if re.search(r"\bsjasmplus\b|\bdevice\s+zxspectrum|\bsldopt\b", t):
             toolchain.add("sjasmplus")
         if re.search(r"\bpasmo\b", t):
             toolchain.add("pasmo")
+        if re.search(r"\brasm\b", t):
+            toolchain.add("rasm")
         if re.search(r"\b(?:0xfffd|65533|0xbffd|49149|psg)\b|\$(?:fffd|bffd)\b|\bay-3-8912\b", t):
             hardware.add("ay")
         if re.search(r"\bin\s+a\s*,\s*\(\s*(?:0xfe|\$fe|254)\b|\bkeyboard\b", t):
@@ -263,8 +269,14 @@ def content_hints(root: Path):
             hints.add("cpc")
         if re.search(r"(?<![\w+])\+(?:2a|3)\b|\bplus3\b", t):
             hardware.add("128k-family")
-        if re.search(r"\b(?:nextreg|zxnext|specnext|\+zxn)\b", t):
+        if re.search(r"\b(?:nextreg|zxnext|specnext)\b|(?<![\w+])\+zxn\b|\bz80n\b", t):
             hints.add("next")
+        if re.search(r"\b(?:zx0|zx7|zx2|zx5|upkr|salvador|lzsa[12]?|apultra|lz48|lz49|exomizer)\b", t):
+            hints.add("compression")
+        if re.search(r"\b(?:clib_opt_printf|clib_malloc_heap_size|clib_stdio_heap_size|clib_exit_stack_size|crt_enable_restart)\b", t):
+            hints.add("z88dk-crt-pragmas")
+        if re.search(r"\b_bitint\s*\(", t):
+            hints.add("bitint")
         if re.search(r"\brc2014\b", t):
             hints.add("rc2014")
     return hints, hardware, abi, toolchain
@@ -322,7 +334,26 @@ def detect_build_hints(root: Path, policy):
         if path.is_file():
             files.append(name)
     tools = {}
-    for name in ("make", "zcc", "z80asm", "sdcc", "sjasmplus", "pasmo", "appmake", "z88dk-z80nm", "z88dk-dis", "z88dk-ticks", "fuse"):
+    for name in (
+        "make",
+        "zcc",
+        "z80asm",
+        "sdcc",
+        "sjasmplus",
+        "pasmo",
+        "rasm",
+        "appmake",
+        "z88dk-z80nm",
+        "z88dk-dis",
+        "z88dk-ticks",
+        "fuse",
+        "zesarux",
+        "profile2map",
+        "salvador",
+        "upkr",
+        "strop",
+        "upeepz80",
+    ):
         tools[name] = bool(shutil.which(name))
     return {
         "policy_command": str(build.get("command", "") or ""),
@@ -351,6 +382,26 @@ def detect_profile(root: Path, artifacts, sources, hints):
     return sorted(set(profile)) or ["unknown"]
 
 
+def recommend_references(target, hints, toolchain_hints, abi_hints, build_hints):
+    recs = {}
+    if target.get("target") == "next" or "next" in hints:
+        recs["references/z80n-next.md"] = "Next/Z80N target or hints detected"
+    if "compression" in hints:
+        recs["references/asset-representation.md"] = "compression or codec hints detected"
+    if "sdcc" in toolchain_hints or "z88dk" in toolchain_hints or abi_hints:
+        recs["references/z88dk-sdcc-abi.md"] = "z88dk/SDCC toolchain or ABI hints detected"
+    tools = build_hints.get("tools", {}) if isinstance(build_hints, dict) else {}
+    if (
+        any(tools.get(name) for name in ("fuse", "zesarux", "profile2map", "strop", "upeepz80", "rasm"))
+        or "sdcc" in toolchain_hints
+        or "rasm" in toolchain_hints
+    ):
+        recs["references/toolchain.md"] = "compiler flags or profiling/optimizer tools detected"
+    if "bitint" in hints:
+        recs["references/traps.md"] = "_BitInt(N) non-native width runtime bloat risk"
+    return [{"ref": ref, "reason": recs[ref]} for ref in sorted(recs)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("root", nargs="?", default=".")
@@ -368,6 +419,10 @@ def main():
     forced_profile = str(policy.get("data", {}).get("profile", "") or "").strip()
     if forced_profile and forced_profile != "auto":
         profiles = sorted(set(profiles + [forced_profile]))
+    build_hints = detect_build_hints(root, policy)
+    recommended = recommend_references(
+        target, hints, toolchain_hints, abi_hints, build_hints
+    )
     data = {
         "root": str(root),
         "branch": git_branch.get("out", "") if git_branch["ok"] else None,
@@ -380,12 +435,13 @@ def main():
         "sources": sources,
         "artifacts": artifacts,
         "freshness": freshness(root, artifacts, newest_source),
-        "build_hints": detect_build_hints(root, policy),
+        "build_hints": build_hints,
         "profile_hints": profiles,
         "content_hints": sorted(hints),
         "hardware_hints": sorted(hardware_hints),
         "abi_hints": sorted(abi_hints),
         "toolchain_hints": sorted(toolchain_hints),
+        "recommended_references": recommended,
         "guardrails": ["do not assume Spectrum hardware"]
         if target["target"] in {"unknown", "pure-z80"}
         else [],
@@ -430,6 +486,10 @@ def main():
     available_tools = [k for k, v in build["tools"].items() if v]
     if available_tools:
         print("build tools on PATH: " + ", ".join(available_tools))
+    if data["recommended_references"]:
+        print("recommended references:")
+        for item in data["recommended_references"]:
+            print(f"  - {item['ref']}: {item['reason']}")
     print("sources: " + ", ".join(f"{k}={v}" for k, v in data["sources"].items() if v))
     for key, vals in data["artifacts"].items():
         if vals:

@@ -12,6 +12,35 @@ Use this file for C-heavy shrink work and any `libpull` pass.
 - `const` data belongs in `CODE`, not duplicated in writable sections
 - manual boolean masks are usually smaller than C bitfields under SDCC
 
+## SDCC ABI, Frame, and z88dk CRT Levers
+
+Apply these global/function-level levers before micro-editing ASM:
+
+- **`__preserves_regs(...)` (SDCC)**: declare untouched registers on stable ASM
+  or leaf callees (for example, `void f(void) __preserves_regs(d, e);`).
+  Deletes caller `push/pop` spills across *every* callsite.
+  *Failure mode / check*: silent caller corruption if the callee later writes a
+  declared register; audit the callee listing on every edit.
+- **`--callee-saves fn1,fn2` / `#pragma callee_saves` (SDCC)**: shifts
+  register preservation from callers into the callee. Apply the *net across
+  callsites* rule: helps functions with many callers, loses bytes on 1–2
+  callsites.
+- **`static` local variables vs `IX` stack frames (+ `--fomit-frame-pointer`)**:
+  moving non-reentrant leaf locals to `static` replaces `IX` frame setup and
+  `DD`-prefixed `(ix+d)` traffic with direct absolute addressing.
+  *Veto / trade-off*: permanently consumes BSS RAM and **forbids** recursion,
+  re-entrancy, or ISR callers. Verify call graph and measure net `CODE + BSS`.
+- **z88dk `zpragma.inc` CRT/clib pruning**: on `z88dk` builds without an
+  intentional custom CRT, inspect `.map` for stdio/heap pull and check:
+  `CLIB_OPT_PRINTF` (enable only used format specifiers),
+  `CLIB_MALLOC_HEAP_SIZE = 0`, `CLIB_STDIO_HEAP_SIZE = 0`,
+  `CLIB_EXIT_STACK_SIZE = 0`, and `CRT_ENABLE_RESTART = 0`.
+  *Failure mode / check*: breaks return-to-BASIC/host or hidden `malloc` /
+  `atexit` dependencies in third-party libraries; run full boot and exit tests.
+- **Anti-pattern — C23 `_BitInt(N)`**: avoid `_BitInt` widths other than 8 or
+  16 on Z80; non-native widths force SDCC to emit masking/emulation helpers
+  that bloat both code size and stack traffic.
+
 ## Source-level rewrite themes
 
 - replace multiply or divide by powers of two with shifts or masks
