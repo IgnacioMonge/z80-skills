@@ -37,6 +37,7 @@ exact limitation and continue directly without claiming delegated execution.
 - **Experiment**: requires explicit user approval; apply and measure one
   candidate in a disposable worktree, then remove it unless the user explicitly
   asks to retain it.
+- **Version / Changelog** (`version`, `changelog`): run `<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog` (supports `--limit N` / `--all`), report its output, and stop.
 
 Worktree setup, command routing, cleanup, and primary-tree contamination checks
 are owned by `references/hard-contract.md`.

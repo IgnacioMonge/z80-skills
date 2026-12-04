@@ -45,3 +45,10 @@ Unresolved Z80 failures use `debug-z80` rather than a generic debugging workflow
 State the selected route in one sentence and continue with it. Do not request
 confirmation for an unambiguous selection, summarize unused skills, or load
 every sibling `SKILL.md`.
+
+## Bundle Info
+
+For `version` or `changelog` requests about this skill bundle, stay in `route-z80`
+without loading any specialist. Resolve canonical `SKILL_DIR`, run
+`<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog`
+(add `--limit N` or `--all` when requested), report its output verbatim, and stop.

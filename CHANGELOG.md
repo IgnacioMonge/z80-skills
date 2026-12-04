@@ -7,6 +7,30 @@ repository; these entries track development toward the first published release.
 
 ### Added
 
+- `version` and `changelog` utility options in `route-z80`, `shrink-z80`,
+  `optimize-z80`, and `audit-z80`, backed by `scripts/bundle_info.py`
+  (`--version`, `--changelog`, `--limit`, `--all`, `--sections`, `--commits`,
+  `--json`).
+- `scripts/install-for-gemini.ps1` junction installer for Gemini / Antigravity
+  (`~/.gemini/config/plugins/z80-skills` with optional `-ReplaceCopy`).
+- General ASM repeated-sequence outlining (`[outline_candidates]`) in
+  `skills/shrink-z80/scripts/winner_census.py` using post-link binary
+  suffix/instruction matching across linked routines.
+- Multi-provider LLM support (`OpenAICompatible` stdlib client for OpenAI,
+  Gemini, DeepSeek, Grok, and local OpenAI-compatible servers) plus optional
+  deterministic `z88dk-ticks` equivalence verification
+  (`tools/shrink-agent/verify_ticks.py`, `[verify_ticks]` config) in
+  `tools/shrink-agent`.
+- Automatic 3-level discovery in `shrink-z80` and `optimize-z80`: preflight
+  `[auto_triggers]` and `recommended_references`, automatic read-only stall
+  escalation from SAFE to deeper lanes, and plain-language opt-in reporting for
+  risky/aggressive techniques.
+- Expanded Z80/ZX Spectrum references: `skills/optimize-z80/references/z80n-next.md`
+  (Z80N / ZX Spectrum Next), SDCC/z88dk ABI/pragma/code-size levers
+  (`--max-allocs-per-node`, `--opt-code-size`, `--allow-unsafe-read`,
+  `--fomit-frame-pointer`, `#pragma output CRT_ORG_*`, `clib=sdcc_iy`), modern
+  packers (ZX0/Salvador, ZX1, ZX2, Exomizer 3, UPKR, Shrinkler), and ASM
+  micro/code-size patterns backed by `z88dk-ticks` tests.
 - `send-bridgezx` named machines (`--device`, `--devices`, `--forget`) stored
   in the official BridgeZX configuration and identified by the MAC of their
   Wi-Fi module, so an IP changed by DHCP is corrected instead of reused for
@@ -92,6 +116,11 @@ repository; these entries track development toward the first published release.
 
 ### Changed
 
+- Vendor-agnostic workflow roles and policy evals: replaced legacy
+  vendor-specific model names (`gpt-6.1-sol`, `gpt-6-astra`) across
+  `skills/workflow`, `AGENTS.md`, `README.md`, `README.es.md`, and
+  `evals/policy.jsonl` with abstract model tiers (`standard`, `strong`,
+  `max-standard`) mapped to per-host adapters.
 - English and Spanish READMEs cover every supported host: Codex, Claude Code
   and Grok Build installation and invocation, partial Gemini / Antigravity
   support, per-host delegation models, the optional `shrink-agent` tool, and

@@ -31,6 +31,7 @@ exact limitation and continue directly without claiming delegated execution.
 ## Modes
 
 - `help`: summarize modes from this file and stop.
+- `version` / `changelog`: run `<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog` (supports `--limit N` / `--all`), report its output, and stop.
 - `preflight`: profile artifacts and pressure targets, then stop.
 - `scan` (default): the winner pass in `references/high-impact.md`. Each
   kept candidate saves at least the materiality threshold: the user's figure,

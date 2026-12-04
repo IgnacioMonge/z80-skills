@@ -33,6 +33,7 @@ limitation and continue directly without claiming delegated execution.
 ## Modes
 
 - `help`: summarize modes from this file and stop.
+- `version` / `changelog`: run `<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog` (supports `--limit N` / `--all`), report its output, and stop.
 - `preflight`: run the relevant profile scripts, report escalation signals, and
   stop.
 - `auto` (default): preflight, then choose focused, standard, or deep demand;
