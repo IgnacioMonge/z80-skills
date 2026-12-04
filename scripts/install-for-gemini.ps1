@@ -1,24 +1,30 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Link this checkout into Gemini / Antigravity as a directory junction.
+  Register this checkout with Gemini / Antigravity via plugins.json.
 
 .DESCRIPTION
-  Creates a directory junction at ~/.gemini/config/plugins/z80-skills (or the
-  supplied -GeminiPluginsDir / -PluginName) pointing at the canonical
-  repository root so changes in this checkout take effect on the next session.
-  By default, existing real directories are left untouched with a warning; pass
-  -ReplaceCopy to replace an earlier static z80-skills copy (verified via
-  gemini-extension.json) with a live junction.
+  Antigravity's Language Server skips Windows directory junctions under
+  ~/.gemini/config/plugins, so registering via ~/.gemini/config/plugins.json
+  keeps this repository live without copying files: any git pull or local
+  change takes effect on the next session. Existing entries and inherits in
+  plugins.json are preserved.
 
-.PARAMETER GeminiPluginsDir
-  Plugins directory for Gemini / Antigravity. Default: $HOME/.gemini/config/plugins
+  If a Windows junction exists at ~/.gemini/config/plugins/<PluginName>, it is
+  unlinked safely. Existing real directories there are left untouched with a
+  warning unless -ReplaceCopy is passed (verified via gemini-extension.json or
+  plugin.json before removal).
+
+.PARAMETER GeminiConfigDir
+  Gemini / Antigravity config directory. Default: $HOME/.gemini/config
 
 .PARAMETER PluginName
-  Plugin directory name inside GeminiPluginsDir. Default: z80-skills
+  Legacy plugin directory name under GeminiConfigDir/plugins to clean up.
+  Default: z80-skills
 
 .PARAMETER ReplaceCopy
-  Replace a static z80-skills copy (containing gemini-extension.json) with a junction.
+  Remove a legacy static copy at GeminiConfigDir/plugins/<PluginName>
+  (containing gemini-extension.json or plugin.json).
 
 .EXAMPLE
   pwsh -File .\scripts\install-for-gemini.ps1
@@ -26,7 +32,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$GeminiPluginsDir = (Join-Path $HOME ".gemini\config\plugins"),
+    [string]$GeminiConfigDir = (Join-Path $HOME ".gemini\config"),
     [string]$PluginName = "z80-skills",
     [switch]$ReplaceCopy
 )
@@ -35,8 +41,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "gemini-extension.json"))) {
-    throw "Missing gemini-extension.json in repository root: $RepoRoot"
+if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "plugin.json"))) {
+    throw "Missing plugin.json in repository root: $RepoRoot"
 }
 if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "skills\route-z80\SKILL.md"))) {
     throw "Missing skills\route-z80\SKILL.md in repository root: $RepoRoot"
@@ -48,46 +54,156 @@ function Test-SamePath([string]$Left, [string]$Right) {
     return [string]::Equals($l, $r, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-Write-Host "==> z80-skills -> Gemini / Antigravity (junction)" -ForegroundColor Cyan
-Write-Host "    repo:   $RepoRoot"
-$Link = Join-Path $GeminiPluginsDir $PluginName
-Write-Host "    plugin: $Link"
-
-if (-not (Test-Path -LiteralPath $GeminiPluginsDir)) {
-    New-Item -ItemType Directory -Path $GeminiPluginsDir -Force | Out-Null
+function Format-ForwardPath([string]$Path) {
+    return $Path.Replace('\', '/').TrimEnd('/')
 }
 
-if (Test-Path -LiteralPath $Link) {
-    $item = Get-Item -LiteralPath $Link -Force
+function ConvertTo-OrderedEntry([object]$Item) {
+    $ordered = [ordered]@{}
+    foreach ($prop in $Item.PSObject.Properties) {
+        if ($prop.Name -in @("include_only", "exclude") -and $null -ne $prop.Value) {
+            $ordered[$prop.Name] = [string[]]@($prop.Value | ForEach-Object { [string]$_ })
+        }
+        else {
+            $ordered[$prop.Name] = $prop.Value
+        }
+    }
+    return $ordered
+}
+
+$ParentDir = Format-ForwardPath (Split-Path -Parent $RepoRoot)
+$RepoLeaf = Split-Path -Leaf $RepoRoot
+$PluginsJsonPath = Join-Path $GeminiConfigDir "plugins.json"
+$LegacyPluginPath = Join-Path (Join-Path $GeminiConfigDir "plugins") $PluginName
+
+Write-Host "==> z80-skills -> Gemini / Antigravity (plugins.json)" -ForegroundColor Cyan
+Write-Host "    repo:   $RepoRoot"
+Write-Host "    config: $PluginsJsonPath"
+
+if (-not (Test-Path -LiteralPath $GeminiConfigDir)) {
+    New-Item -ItemType Directory -Path $GeminiConfigDir -Force | Out-Null
+}
+
+if (Test-Path -LiteralPath $LegacyPluginPath) {
+    $item = Get-Item -LiteralPath $LegacyPluginPath -Force
     $isReparse = [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
     if ($isReparse) {
-        $current = $item.Target
-        if ($current -is [array]) { $current = $current[0] }
-        if ($current -and (Test-SamePath $current $RepoRoot)) {
-            Write-Host "    ok:       $Link"
-            Write-Host "==> done. Open a new session to reload the plugin." -ForegroundColor Cyan
-            return
+        cmd.exe /c "rmdir `"$LegacyPluginPath`"" | Out-Null
+        if (Test-Path -LiteralPath $LegacyPluginPath) {
+            throw "Failed to unlink Windows junction: $LegacyPluginPath"
         }
-        cmd.exe /c "rmdir `"$Link`"" | Out-Null
-        if (Test-Path -LiteralPath $Link) { throw "Failed to unlink stale junction: $Link" }
-        Write-Host "    relinked: $Link (was $current)"
+        Write-Host "    unlinked: $LegacyPluginPath (Windows junction skipped by Antigravity LS)"
     }
     else {
-        if (Test-SamePath $Link $RepoRoot) {
-            throw "Refusing to replace the canonical repository itself: $Link"
+        if (Test-SamePath $LegacyPluginPath $RepoRoot) {
+            throw "Refusing to remove the canonical repository itself: $LegacyPluginPath"
         }
         if (-not $ReplaceCopy) {
-            Write-Warning "Real directory in the way, not touched: $Link (pass -ReplaceCopy to replace a static z80-skills copy)"
-            return
+            Write-Warning "Real directory in the way, not touched: $LegacyPluginPath (pass -ReplaceCopy to remove a static $PluginName copy)"
         }
-        if (-not (Test-Path -LiteralPath (Join-Path $Link "gemini-extension.json"))) {
-            throw "Refusing to replace directory without gemini-extension.json: $Link"
+        else {
+            $hasGeminiManifest = Test-Path -LiteralPath (Join-Path $LegacyPluginPath "gemini-extension.json")
+            $hasPluginManifest = Test-Path -LiteralPath (Join-Path $LegacyPluginPath "plugin.json")
+            if (-not ($hasGeminiManifest -or $hasPluginManifest)) {
+                throw "Refusing to remove directory without gemini-extension.json or plugin.json: $LegacyPluginPath"
+            }
+            Remove-Item -LiteralPath $LegacyPluginPath -Recurse -Force
+            Write-Host "    removed:  $LegacyPluginPath (static copy)"
         }
-        Remove-Item -LiteralPath $Link -Recurse -Force
-        Write-Host "    removed:  $Link (static copy)"
     }
 }
 
-New-Item -ItemType Junction -Path $Link -Target $RepoRoot | Out-Null
-Write-Host "    linked:   $Link -> $RepoRoot"
-Write-Host "==> done. Open a new session to reload the plugin." -ForegroundColor Cyan
+$rawObj = $null
+if (Test-Path -LiteralPath $PluginsJsonPath) {
+    $rawText = [System.IO.File]::ReadAllText($PluginsJsonPath, [System.Text.Encoding]::UTF8).Trim()
+    if ($rawText.Length -gt 0) {
+        $rawObj = $rawText | ConvertFrom-Json
+    }
+}
+
+$entryList = New-Object System.Collections.Generic.List[object]
+if ($null -ne $rawObj -and $null -ne $rawObj.PSObject.Properties["entries"] -and $null -ne $rawObj.entries) {
+    foreach ($existing in @($rawObj.entries)) {
+        $entryList.Add((ConvertTo-OrderedEntry $existing))
+    }
+}
+
+$dirty = -not (Test-Path -LiteralPath $PluginsJsonPath)
+$statusLine = ""
+$matchedIndex = -1
+$unfilteredMatch = $false
+
+for ($i = 0; $i -lt $entryList.Count; $i++) {
+    $entry = $entryList[$i]
+    if (-not $entry.Contains("path") -or [string]::IsNullOrWhiteSpace([string]$entry["path"])) {
+        continue
+    }
+    if (-not [string]::Equals((Format-ForwardPath ([string]$entry["path"])), $ParentDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+        continue
+    }
+    if ($entry.Contains("include_only")) {
+        $matchedIndex = $i
+        break
+    }
+    $excluded = $false
+    if ($entry.Contains("exclude") -and $null -ne $entry["exclude"]) {
+        foreach ($pattern in @($entry["exclude"])) {
+            if ($RepoLeaf -match ("^(?:" + [string]$pattern + ")$")) {
+                $excluded = $true
+                break
+            }
+        }
+    }
+    if (-not $excluded) {
+        $unfilteredMatch = $true
+    }
+}
+
+if ($matchedIndex -ge 0) {
+    $target = $entryList[$matchedIndex]
+    $currentInclude = @($target["include_only"] | ForEach-Object { [string]$_ })
+    $alreadyPresent = $false
+    foreach ($itemName in $currentInclude) {
+        if ([string]::Equals($itemName, $RepoLeaf, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $alreadyPresent = $true
+            break
+        }
+    }
+    if ($alreadyPresent) {
+        $statusLine = "    ok:       $PluginsJsonPath ($RepoRoot)"
+    }
+    else {
+        $target["include_only"] = [string[]]($currentInclude + @($RepoLeaf))
+        $dirty = $true
+        $statusLine = "    updated:  $PluginsJsonPath (+$RepoLeaf under $ParentDir)"
+    }
+}
+elseif ($unfilteredMatch) {
+    $statusLine = "    ok:       $PluginsJsonPath ($RepoRoot via parent entry)"
+}
+else {
+    $newEntry = [ordered]@{
+        path = $ParentDir
+        include_only = [string[]]@($RepoLeaf)
+    }
+    $entryList.Add($newEntry)
+    $dirty = $true
+    $statusLine = "    registered: $PluginsJsonPath -> $RepoRoot"
+}
+
+if ($dirty) {
+    $outputObj = [ordered]@{}
+    if ($null -ne $rawObj) {
+        foreach ($prop in $rawObj.PSObject.Properties) {
+            if ($prop.Name -ne "entries") {
+                $outputObj[$prop.Name] = $prop.Value
+            }
+        }
+    }
+    $outputObj["entries"] = @($entryList.ToArray())
+    $jsonText = ($outputObj | ConvertTo-Json -Depth 10) + "`n"
+    [System.IO.File]::WriteAllText($PluginsJsonPath, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+Write-Host $statusLine
+Write-Host "==> done. Open a new Gemini / Antigravity session to reload plugins." -ForegroundColor Cyan

@@ -179,59 +179,85 @@ class WorkflowContextEfficiencyTest(unittest.TestCase):
         self.assertIn("foreach ($name in $SkillNames)", installer)
         self.assertIn("Do not copy", installer)
 
-    def test_gemini_install_creates_junction_and_replaces_copy(self) -> None:
+    def test_gemini_install_registers_plugins_json_and_cleans_legacy(self) -> None:
         shell = shutil.which("pwsh") or shutil.which("powershell")
         if shell is None:
             self.skipTest("PowerShell is unavailable")
         gemini_installer = ROOT / "scripts" / "install-for-gemini.ps1"
         self.assertTrue(gemini_installer.is_file())
+        expected_parent = ROOT.parent.as_posix()
         with tempfile.TemporaryDirectory(prefix="z80-gemini-install-") as raw_tmp:
-            plugins_dir = Path(raw_tmp) / "plugins"
+            config_dir = Path(raw_tmp) / "config"
+            config_dir.mkdir(parents=True)
+            plugins_json = config_dir / "plugins.json"
+            plugins_json.write_text(
+                '{"inherits":[{"path":"~/shared/plugins.json"}],"entries":[{"path":"C:/other-plugins"}]}\n',
+                encoding="utf-8",
+            )
+            plugins_dir = config_dir / "plugins"
             static_copy = plugins_dir / "z80-skills"
             static_copy.mkdir(parents=True)
             (static_copy / "gemini-extension.json").write_text('{"name":"z80-skills"}\n', encoding="utf-8")
             marker = static_copy / "stale.txt"
             marker.write_text("old\n", encoding="utf-8")
 
-            # Without -ReplaceCopy: real directory is preserved with warning.
+            # Without -ReplaceCopy: registers plugins.json while preserving real directory.
             res1 = subprocess.run(
                 [
                     shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
                     "-File", str(gemini_installer),
-                    "-GeminiPluginsDir", str(plugins_dir),
+                    "-GeminiConfigDir", str(config_dir),
                 ],
                 cwd=ROOT, text=True, capture_output=True, check=False,
             )
             self.assertEqual(res1.returncode, 0, res1.stdout + res1.stderr)
             self.assertTrue(marker.is_file())
+            import json
+            data = json.loads(plugins_json.read_text(encoding="utf-8"))
+            self.assertEqual(data["inherits"], [{"path": "~/shared/plugins.json"}])
+            self.assertEqual(len(data["entries"]), 2)
+            self.assertEqual(data["entries"][0], {"path": "C:/other-plugins"})
+            self.assertEqual(
+                data["entries"][1],
+                {"path": expected_parent, "include_only": [ROOT.name]},
+            )
 
-            # With -ReplaceCopy: static copy becomes a junction pointing to ROOT.
+            # With -ReplaceCopy: removes legacy static copy and keeps plugins.json clean.
             res2 = subprocess.run(
                 [
                     shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
                     "-File", str(gemini_installer),
-                    "-GeminiPluginsDir", str(plugins_dir),
+                    "-GeminiConfigDir", str(config_dir),
                     "-ReplaceCopy",
                 ],
                 cwd=ROOT, text=True, capture_output=True, check=False,
             )
             self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
-            self.assertTrue((static_copy / "skills" / "route-z80" / "SKILL.md").is_file())
-            self.assertFalse((static_copy / "stale.txt").exists())
+            self.assertFalse(static_copy.exists())
 
-            # Re-running is idempotent.
-            res3 = subprocess.run(
-                [
-                    shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", str(gemini_installer),
-                    "-GeminiPluginsDir", str(plugins_dir),
-                ],
-                cwd=ROOT, text=True, capture_output=True, check=False,
+            # Junction left in plugins/ is unlinked safely; re-running is idempotent.
+            subprocess.run(
+                ["cmd.exe", "/c", "mklink", "/J", str(static_copy), str(ROOT)],
+                capture_output=True, check=True,
             )
+            try:
+                res3 = subprocess.run(
+                    [
+                        shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                        "-File", str(gemini_installer),
+                        "-GeminiConfigDir", str(config_dir),
+                    ],
+                    cwd=ROOT, text=True, capture_output=True, check=False,
+                )
+            finally:
+                if static_copy.exists():
+                    subprocess.run(["cmd.exe", "/c", "rmdir", str(static_copy)], check=False)
             self.assertEqual(res3.returncode, 0, res3.stdout + res3.stderr)
+            self.assertFalse(static_copy.exists())
+            self.assertIn("unlinked:", res3.stdout)
             self.assertIn("ok:", res3.stdout)
-            if static_copy.exists():
-                subprocess.run(["cmd.exe", "/c", "rmdir", str(static_copy)], check=False)
+            data_after = json.loads(plugins_json.read_text(encoding="utf-8"))
+            self.assertEqual(len(data_after["entries"]), 2)
 
 
 if __name__ == "__main__":

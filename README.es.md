@@ -40,7 +40,7 @@ nada, así que un `git pull` los actualiza todos.
 | Codex | Plugin del marketplace personal | `$route-z80`, `$debug-z80`, … | `route-z80`, `workflow` | Completo; las evals de comportamiento se ejecutan aquí |
 | Claude Code | Junctions (Windows) o enlaces simbólicos (macOS, Linux) | `/route-z80`, `/debug-z80`, … | `route-z80`, `workflow` | Completo |
 | Grok Build | `[skills].paths` en `~/.grok/config.toml` | Mediante el catálogo de skills de Grok | Sigue el catálogo de Grok; los campos de restricción de Codex y Claude Code pueden no aplicarse | Carga completa de skills |
-| Gemini / Antigravity | Junction mediante `scripts/install-for-gemini.ps1` | Lenguaje natural o catálogo | `route-z80`, `workflow` | Carga completa de skills y mapeo de delegación |
+| Gemini / Antigravity | `~/.gemini/config/plugins.json` mediante `scripts/install-for-gemini.ps1` | Lenguaje natural o catálogo | `route-z80`, `workflow` | Carga completa de skills y mapeo de delegación |
 
 En cualquier host también puedes describir la tarea en lenguaje natural;
 `route-z80` elige el especialista. La delegación multiagente del nivel Heavy se
@@ -165,8 +165,11 @@ fueran copias obsoletas.
 pwsh -File .\scripts\install-for-gemini.ps1
 ```
 
-Crea una directory junction en `~/.gemini/config/plugins/z80-skills` apuntando
-a este checkout (`-ReplaceCopy` sustituye una copia estática previa). El
+Registra este checkout en `~/.gemini/config/plugins.json` (conservando las
+entradas previas) para que Antigravity lo lea directamente sin copiar archivos.
+El Language Server de Antigravity omite directory junctions de Windows bajo
+`~/.gemini/config/plugins`, así que el instalador desvincula cualquier junction
+previa allí (`-ReplaceCopy` también elimina una copia estática previa). El
 repositorio incluye `gemini-extension.json`, y `workflow` asigna sus roles de
 delegación a `invoke_subagent` en los runtimes que lo ofrecen (véase
 [roles](skills/workflow/references/roles.md#host-adapters)).
@@ -178,7 +181,7 @@ cd ~/plugins/z80-skills
 git pull --ff-only
 ```
 
-Claude Code y Grok Build leen directamente los árboles actualizados. Codex
+Claude Code, Grok Build y Gemini / Antigravity leen directamente los árboles actualizados. Codex
 instala una copia versionada, así que vuelve a ejecutar el instalador del
 marketplace y `codex plugin add z80-skills@personal`. Los cambios del plugin
 suben la versión del manifiesto para que Codex cree una copia nueva. Después,

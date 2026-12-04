@@ -11,8 +11,9 @@ repository; these entries track development toward the first published release.
   `optimize-z80`, and `audit-z80`, backed by `scripts/bundle_info.py`
   (`--version`, `--changelog`, `--limit`, `--all`, `--sections`, `--commits`,
   `--json`).
-- `scripts/install-for-gemini.ps1` junction installer for Gemini / Antigravity
-  (`~/.gemini/config/plugins/z80-skills` with optional `-ReplaceCopy`).
+- `scripts/install-for-gemini.ps1` installer for Gemini / Antigravity registering
+  the checkout in `~/.gemini/config/plugins.json` (unlinking skipped Windows
+  junctions under `plugins/`, with optional `-ReplaceCopy`).
 - General ASM repeated-sequence outlining (`[outline_candidates]`) in
   `skills/shrink-z80/scripts/winner_census.py` using post-link binary
   suffix/instruction matching across linked routines.
