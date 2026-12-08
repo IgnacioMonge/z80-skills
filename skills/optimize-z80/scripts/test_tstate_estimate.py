@@ -4,11 +4,28 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tstate_estimate import clean, estimate
+from tstate_estimate import clean, clean_many, estimate
 
 MODULE = Path(__file__).with_name("tstate_estimate.py")
 
 class TstateEstimateTest(unittest.TestCase):
+    def test_shadow_af_suffix_preserves_colon_statements_and_literals(self):
+        for source in ("ex af,af': exx", "EX AF, AF' : EXX", "label: ex af,af': exx"):
+            with self.subTest(source=source):
+                parsed = clean_many(source)
+                self.assertEqual(len(parsed), 2)
+                self.assertEqual(sum(estimate(*stmt) for stmt in parsed), 8)
+        for literal in ("'a:b'", "\"a:b\"", "\"a\\\":b\"", "'af'", "\"'\""):
+            with self.subTest(literal=literal):
+                self.assertEqual(
+                    clean_many(f"ld a,{literal}: ex af,af': exx"),
+                    [("ld", f"a,{literal}"), ("ex", "af,af'"), ("exx", "")],
+                )
+        result = self.run_audit("ex af,af': exx\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("estimated_static_tstates_single_pass: 8", result.stdout)
+        self.assertIn("estimated_instructions: 2 unknown_ops: 0", result.stdout)
+
     def test_internal_operand_spacing_preserves_timings_and_expressions(self):
         cases = {
             "ld a,( hl )": 7,

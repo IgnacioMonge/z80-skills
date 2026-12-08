@@ -43,5 +43,6 @@ origin = 24000                       # code origin: size = size_symbol - origin
 # [[verify.ticks]]
 # routine = "my_leaf"
 # check_regs = ["a", "bc", "de", "hl", "sp"]
+# Supported: a, f, bc, de, hl, sp; [] requires a nonzero flag_mask.
 # flag_mask = 0
 # vectors = [{ a = 0, hl = 1 }, { a = 127, hl = 255 }]

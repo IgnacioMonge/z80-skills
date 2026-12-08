@@ -9,7 +9,7 @@ COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
     sys.path.append(str(COMMON_SCRIPTS))
 
-from scan_common import fmt_hex, is_excluded, load_symbol_table  # noqa: E402
+from scan_common import compute_stack_gap, fmt_hex, is_excluded, load_symbol_table  # noqa: E402
 
 IMPORTANT = [
     "__CODE_head", "__CODE_tail", "__CODE_size", "__DATA_head", "__DATA_tail", "__DATA_size",
@@ -109,8 +109,8 @@ def main() -> int:
         if ambiguous:
             print("stack_gap: unverified (ambiguous plain numeric .sym addresses)")
         else:
-            gap = stack_top - bss_end
-            print(f"stack_gap: {gap} bytes ({fmt_hex(stack_top)} - {fmt_hex(bss_end)})")
+            _, gap_label = compute_stack_gap(stack_top, bss_end)
+            print(f"stack_gap: {gap_label}")
 
     print("\n[largest_symbol_spans]")
     print("note: approximate; derived from next symbol address, not declared object size")

@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A read-only `debug-z80` evaluation compares two Spectrum TAP images with
+  identical machine code and grades the diagnosis against their load addresses
+  and observed return values.
+
+### Fixed
+
+- `shrink-agent` rejects unsupported register selections and comparisons that
+  observe zero bits before starting a ticks run.
+- `shrink-z80` follows sources declared by named build inputs such as
+  `zproject.lst` when checking whether a linked artifact is current.
+- `audit-z80` and `shrink-z80` now agree on the stack gap for a top of
+  `$0000` and report the BASIC `$FFFF` stack sentinel as unverified.
+- `optimize-z80` counts colon-separated instructions after `EX AF,AF'`
+  in its static T-state estimate.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added
@@ -252,3 +271,6 @@
 - BridgeZX instructions now match the executor's client-resolution precedence
   and reject an invalid supplied root without silently selecting another client.
 - Audit reports place findings before profile details outside preflight mode.
+
+[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.9.0...main
+[0.9.0]: https://github.com/IgnacioMonge/z80-skills/releases/tag/v0.9.0

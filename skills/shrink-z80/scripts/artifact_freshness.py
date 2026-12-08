@@ -79,6 +79,8 @@ def is_declared_generated_source(path: Path) -> bool:
 
 def classify(path: Path) -> str:
     suf = path.suffix.lower()
+    if path.name in UNIT_MARKERS:
+        return "source"
     if suf in {".map", ".sym", ".lst", ".lis", ".rel", ".ihx", ".lk", ".noi", ".mem"}:
         return "artifact"
     if suf in BINARY_ARTIFACT_EXTS:
@@ -88,12 +90,7 @@ def classify(path: Path) -> str:
         return "artifact"
     if is_generated_asm(path):
         return "artifact"
-    if suf in SOURCE_ONLY or path.name in {
-        "Makefile",
-        "makefile",
-        "GNUmakefile",
-        "CMakeLists.txt",
-    }:
+    if suf in SOURCE_ONLY:
         return "source"
     return "other"
 

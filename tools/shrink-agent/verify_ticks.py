@@ -18,6 +18,21 @@ class TicksSpec:
     max_cycles: int = 200000
     harness_org: int = 0xF000
 
+    def observation_keys(self) -> list[str]:
+        if not isinstance(self.check_regs, list) or any(not isinstance(r, str) for r in self.check_regs):
+            raise ValueError("check_regs must be a list of register names")
+        keys = [r.lower() for r in self.check_regs]
+        unsupported = set(keys) - {"a", "f", "bc", "de", "hl", "sp"}
+        if unsupported:
+            raise ValueError(f"unsupported check_regs: {', '.join(sorted(unsupported))}")
+        if not isinstance(self.flag_mask, int) or not 0 <= self.flag_mask <= 0xFF:
+            raise ValueError("flag_mask must be an integer from 0 to 255")
+        if self.flag_mask and "f" not in keys:
+            keys.append("f")
+        if not (set(keys) - {"f"}) and not self.flag_mask:
+            raise ValueError("check_regs and flag_mask must select at least one observable bit")
+        return keys
+
 
 def _run_vector(
     asm_tool: str,
@@ -125,7 +140,9 @@ def verify_routine_ticks(
     """Run base and candidate routines over spec.vectors in z88dk-ticks.
 
     Returns (status, detail) where status is 'EQUIVALENT', 'DIVERGENT', or 'SKIP'.
+    Invalid observation settings raise ValueError before invoking external tools.
     """
+    keys = spec.observation_keys()
     asm_tool = shutil.which("sjasmplus")
     ticks_tool = shutil.which("z88dk-ticks")
     if not asm_tool or not ticks_tool:
@@ -144,10 +161,6 @@ def verify_routine_ticks(
     if h_lo < origin + max_len and h_hi > origin:
         return "SKIP", f"harness_org {spec.harness_org:#06x} overlaps binary range"
 
-    keys = [r.lower() for r in spec.check_regs]
-    if spec.flag_mask and "f" not in keys:
-        keys.append("f")
-
     with tempfile.TemporaryDirectory(prefix="shrink-ticks-") as tmp:
         wdir = Path(tmp)
         for idx, vec in enumerate(spec.vectors):
@@ -157,8 +170,8 @@ def verify_routine_ticks(
             cand_out, cand_err = _run_vector(asm_tool, ticks_tool, cand_bytes, origin, cand_addr, vec, spec, wdir, f"cand_{idx}")
             if cand_out is None:
                 return "DIVERGENT", f"vector #{idx} ({vec}): candidate {cand_err}"
-            b_cmp = {k: base_out[k] for k in keys if k in base_out}
-            c_cmp = {k: cand_out[k] for k in keys if k in cand_out}
+            b_cmp = {k: base_out[k] for k in keys}
+            c_cmp = {k: cand_out[k] for k in keys}
             if b_cmp != c_cmp:
                 return "DIVERGENT", f"vector #{idx} ({vec}): base={b_cmp} != cand={c_cmp}"
 

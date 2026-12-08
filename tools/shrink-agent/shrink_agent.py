@@ -218,11 +218,15 @@ def load_config(path: Path) -> Config:
         spec = verify_ticks.TicksSpec(
             routine=str(entry["routine"]),
             vectors=list(entry.get("vectors", [])),
-            check_regs=list(entry.get("check_regs", ["a", "bc", "de", "hl", "sp"])),
+            check_regs=entry.get("check_regs", ["a", "bc", "de", "hl", "sp"]),
             flag_mask=int(entry.get("flag_mask", 0)),
             max_cycles=int(entry.get("max_cycles", 200000)),
             harness_org=int(entry.get("harness_org", 0xF000)),
         )
+        try:
+            spec.observation_keys()
+        except ValueError as exc:
+            raise SystemExit(f"config: verify.ticks {spec.routine}: {exc}") from exc
         cfg.ticks_specs[spec.routine] = spec
     return cfg
 

@@ -418,6 +418,18 @@ def fmt_hex(value: int | None) -> str:
     return "n/a" if value is None else f"${value:04X}"
 
 
+def compute_stack_gap(stack_top: int | None, bss_end: int | None) -> tuple[int | None, str | None]:
+    if stack_top is None or bss_end is None:
+        return None, None
+    if stack_top == 0xFFFF:
+        return None, "unverified (BASIC SP sentinel $FFFF)"
+    if stack_top == 0x0000 and bss_end > 0:
+        gap = 0x10000 - bss_end
+        return gap, f"{gap} bytes ($10000 - {fmt_hex(bss_end)}; 64K wraparound from $0000)"
+    gap = stack_top - bss_end
+    return gap, f"{gap} bytes ({fmt_hex(stack_top)} - {fmt_hex(bss_end)})"
+
+
 def parse_byte_payload(payload: str) -> list[int]:
     values: list[int] = []
     for raw in payload.split(";", 1)[0].split(","):

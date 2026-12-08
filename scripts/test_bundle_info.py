@@ -36,29 +36,26 @@ class BundleInfoTest(unittest.TestCase):
             {"plugin.json", ".codex-plugin/plugin.json", "gemini-extension.json"},
         )
 
-    def test_real_repo_changelog_limit_json(self) -> None:
-        manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
-        proc = run_cli("--changelog", "--limit", "5", "--json")
+    def test_changelog_limit_json(self) -> None:
+        items = [f"Change {number}." for number in range(1, 7)]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plugin.json").write_text('{"name":"z80-skills","version":"1.0.0"}')
+            (root / "CHANGELOG.md").write_text(
+                "## [Unreleased]\n\n### Fixed\n" + "".join(f"- {item}\n" for item in items)
+                + "\n## [1.0.0]\n\n### Added\n- Older release.\n", encoding="utf-8",
+            )
+            proc = run_cli("--root", str(root), "--changelog", "--limit", "5", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        data = json.loads(proc.stdout)
-        changelog = data["changelog"]
+        changelog = json.loads(proc.stdout)["changelog"]
         self.assertTrue(changelog["available"])
         self.assertEqual(changelog["shown_entries"], 5)
-        self.assertGreater(changelog["total_entries"], 5)
+        self.assertEqual(changelog["total_entries"], len(items))
         self.assertTrue(changelog["truncated"])
-        heading = changelog["sections"][0]["heading"]
-        self.assertTrue(
-            heading == "[Unreleased]" or f"[{manifest['version']}]" in heading,
-            heading,
-        )
-        entries = [
-            entry
-            for sec in changelog["sections"]
-            for sub in sec["subsections"]
-            for entry in sub["entries"]
-        ]
-        self.assertEqual(len(entries), 5)
-        self.assertTrue(any("scripts/bundle_info.py" in entry for entry in entries))
+        self.assertEqual(changelog["sections"], [{
+            "heading": "[Unreleased]",
+            "subsections": [{"heading": "Fixed", "entries": items[:5]}],
+        }])
 
     def test_real_repo_changelog_all_no_commits(self) -> None:
         manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
@@ -69,7 +66,12 @@ class BundleInfoTest(unittest.TestCase):
             or f"## [{manifest['version']}]" in proc.stdout,
             proc.stdout,
         )
-        self.assertIn("scripts/bundle_info.py", proc.stdout)
+        # Match the actual latest section even when it contains no pending changes.
+        markdown = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        latest = markdown.split("\n## ", 2)[1]
+        for line in latest.splitlines():
+            if line.startswith("- "):
+                self.assertIn(line[2:], proc.stdout)
         self.assertNotIn("more entries; pass --all", proc.stdout)
         self.assertNotIn("Recent commits (git):", proc.stdout)
 

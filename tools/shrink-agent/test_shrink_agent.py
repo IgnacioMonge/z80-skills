@@ -656,6 +656,55 @@ def test_create_client_provider_dispatch():
     assert isinstance(c_ant, Claude)
 
 
+@pytest.mark.parametrize("check_regs,flag_mask,message", [
+    (["ix"], 0, "unsupported check_regs: ix"),
+    (["a", "iy"], 0, "unsupported check_regs: iy"),
+    ([], 0, "at least one observable bit"),
+    (["f"], 0, "at least one observable bit"),
+    ([], 256, "flag_mask"),
+    (["a"], -1, "flag_mask"),
+    (["a"], 0.5, "flag_mask"),
+    ("a", 0, "list of register names"),
+    ([1], 0, "list of register names"),
+])
+def test_verify_ticks_rejects_invalid_observations_before_tools(tmp_path, monkeypatch, check_regs, flag_mask, message):
+    import verify_ticks
+
+    def unexpected_tools(*args):
+        pytest.fail("invalid observations must fail before tool discovery")
+
+    monkeypatch.setattr(verify_ticks.shutil, "which", unexpected_tools)
+    spec = verify_ticks.TicksSpec("routine", vectors=[{}], check_regs=check_regs, flag_mask=flag_mask)
+    missing = tmp_path / "missing.bin"
+    with pytest.raises(ValueError, match=message):
+        verify_ticks.verify_routine_ticks(spec, missing, 0x8000, missing, 0x8000, 0x8000)
+
+
+def test_ticks_config_refuses_unsupported_register_before_starting(tmp_path):
+    cfg = tmp_path / "ticks.toml"
+    base = (HERE / "examples" / "template.toml").read_text(encoding="utf-8")
+    cfg.write_text(base + '\n[[verify.ticks]]\nroutine = "leaf"\ncheck_regs = ["ix"]\n')
+    runs = tmp_path / "runs"
+    result = subprocess.run(
+        [sys.executable, str(HERE / "shrink_agent.py"), "--config", str(cfg), "--runs-dir", str(runs)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0 and "unsupported check_regs: ix" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not runs.exists()
+
+
+@pytest.mark.parametrize("registers,mask,keys", [
+    (["A", "BC", "DE", "HL", "SP"], 0, ["a", "bc", "de", "hl", "sp"]),
+    ([], 0x40, ["f"]),
+    (["F"], 0x40, ["f"]),
+])
+def test_ticks_observes_selected_registers_and_masked_flags(registers, mask, keys):
+    import verify_ticks
+
+    assert verify_ticks.TicksSpec("leaf", check_regs=registers, flag_mask=mask).observation_keys() == keys
+
+
 def test_verify_ticks_accepts_equivalent_and_rejects_divergent(tmp_path):
     import shutil
     import verify_ticks

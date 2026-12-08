@@ -105,6 +105,31 @@ def main() -> int:
         zero = run("map_summary.py", zero_map)
         assert "stack_gap: 0 bytes ($0000 - $0000)" in zero
 
+        stack_maps = root / "stack_maps"
+        stack_maps.mkdir()
+        shrink_summary = ROOT.parent / "shrink-z80" / "scripts" / "map_summary.py"
+        for name, stack, expected, row_gap in (
+            ("wrap", "$0000", "28672 bytes ($10000 - $9000; 64K wraparound from $0000)", "28672"),
+            ("basic", "$FFFF", "unverified (BASIC SP sentinel $FFFF)", "n/a"),
+        ):
+            stack_map = stack_maps / f"{name}.map"
+            stack_map.write_text(
+                f"TAR__register_sp = {stack} ;\n__register_sp = $FF00 ;\n"
+                "__BSS_END_tail = $9000 ;\n__BSS_tail = $8000 ;\n",
+                encoding="utf-8",
+            )
+            audit = run("map_summary.py", stack_map)
+            shrink = subprocess.run([PY, str(shrink_summary), str(stack_map)],
+                                    text=True, capture_output=True, check=True).stdout
+            assert f"stack_gap: {expected}" in audit, audit
+            assert f"stack_gap: {expected}" in shrink, shrink
+            assert f"  stack_gap: {row_gap}\n" in shrink, shrink
+            assert "stack_gap: -36864" not in audit and "stack_gap: 28671" not in audit
+        matrix = subprocess.run([PY, str(shrink_summary), str(stack_maps), "--all"],
+                                text=True, capture_output=True, check=True).stdout
+        assert "  wrap | None | unknown | 28672 |" in matrix, matrix
+        assert "  basic | None | unknown | None |" in matrix, matrix
+
         dup_map = root / "duplicate.map"
         dup_map.write_text("same = $1000 ;\nsame = $2000 ;\n", encoding="utf-8")
         duplicate = run("map_summary.py", dup_map)

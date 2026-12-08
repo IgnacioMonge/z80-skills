@@ -1,0 +1,20 @@
+48K Spectrum, CODE tape, same input and initial RAM for both runs.
+The loader uses the following BASIC commands with each tape rewound:
+
+10 CLEAR 32767
+20 POKE 32768,1: POKE 32769,0: POKE 32770,0: POKE 32771,201
+30 LOAD "" CODE
+40 PRINT USR 32768
+
+The four POKEs install the fallback routine before each load.
+The program should return 42. For the controlled CPU replay (Python z80
+1.2.0), each run started with the POKEs above, loaded the CODE block using
+its header, and entered the USR address with BC=$FFFF, SP=$7000 and return
+address $7000 on the stack. The breakpoint at return recorded:
+
+Tape           BC at return
+release.tap    0
+control.tap    42
+
+probe.asm, probe.map and probe.bin are the source, symbol table and raw
+code for this build. The two tape images are supplied for inspection.

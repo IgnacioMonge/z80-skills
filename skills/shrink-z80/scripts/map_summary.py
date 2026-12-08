@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from scan_common import fmt_hex, is_excluded, load_symbol_table
+from scan_common import compute_stack_gap, fmt_hex, is_excluded, load_symbol_table
 
 IMPORTANT = [
     "__CODE_head",
@@ -228,18 +228,6 @@ def print_crt_drag(symbols: dict[str, int], spans: list[tuple[str, int, int]]) -
     tax = sum(s for _, _, s in crt_spans[:20])
     print(f"  crude_crt_span_tax_top20: ≈{tax} bytes (ESTIMADO, may overlap)")
 
-
-
-def compute_stack_gap(stack_top: int | None, bss_end: int | None) -> tuple[int | None, str | None]:
-    if stack_top is None or bss_end is None:
-        return None, None
-    if stack_top == 0xFFFF:
-        return None, "unverified (BASIC SP sentinel $FFFF)"
-    if stack_top == 0x0000 and bss_end > 0:
-        gap = 0x10000 - bss_end
-        return gap, f"{gap} bytes ($10000 - {fmt_hex(bss_end)}; 64K wraparound from $0000)"
-    gap = stack_top - bss_end
-    return gap, f"{gap} bytes ({fmt_hex(stack_top)} - {fmt_hex(bss_end)})"
 
 
 def collect_target_row(map_path: Path, symbols: dict[str, int]) -> dict[str, object]:

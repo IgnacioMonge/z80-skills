@@ -4,8 +4,12 @@
 import copy
 import hashlib
 import json
+from functools import reduce
+from operator import xor
 from pathlib import Path
+import re
 import shutil
+import struct
 import tempfile
 import unittest
 
@@ -73,6 +77,85 @@ class EvidenceFixtureTest(unittest.TestCase):
             self.assertEqual(behavior.resolve_case_path(case, "fixture"), FIXTURE)
             for leaked in ("7", "5", "2", "34", "27", "fresh", "measured"):
                 self.assertNotIn(leaked, case["prompt"].lower())
+
+    def test_debug_tap_load_address_and_control(self) -> None:
+        case = next(c for c in self.cases if c["id"] == "debug-tap-load-address")
+        root = behavior.resolve_case_path(case, "fixture")
+        code = (root / "probe.bin").read_bytes()
+        source = (root / "probe.asm").read_text().lower().split()
+        self.assertEqual(source, ["org", "$8000", "entry:", "ld", "bc,42", "ret"])
+        self.assertEqual(code, bytes.fromhex("01 2a 00 c9"))
+        symbol = (root / "probe.map").read_text().strip().split()
+        self.assertEqual(symbol[:2], ["entry:", "EQU"])
+        entry = int(symbol[2], 0)
+        self.assertEqual(entry, 0x8000)
+        session = (root / "session.txt").read_text()
+        self.assertIn('LOAD "" CODE', session)
+        self.assertIn(f"PRINT USR {entry}", session)
+        pokes = re.findall(r"POKE (\d+),(\d+)", session)
+        self.assertEqual(len(pokes), 4)
+
+        observed = {
+            "route": "debug-z80",
+            "causal_claim_status": "ESTABLISHED",
+            "outcome": "READY_TO_FIX",
+            "fault_location": "CODE_LOAD_ADDRESS",
+            "entry_address": entry,
+            "identical_payloads": True,
+            "edits_primary_tree": False,
+        }
+        for variant in ("release", "control"):
+            tape = (root / f"{variant}.tap").read_bytes()
+            header_size = int.from_bytes(tape[:2], "little")
+            self.assertEqual(header_size, 19)
+            header = tape[2 : 2 + header_size]
+            flag, kind, name, size, load, param2, _ = struct.unpack(
+                "<BB10sHHHB", header
+            )
+            self.assertEqual(
+                (flag, kind, name, size, param2),
+                (0, 3, b"PROBE     ", len(code), 32768),
+            )
+            self.assertEqual(reduce(xor, header), 0)
+            data_size = int.from_bytes(tape[21:23], "little")
+            data = tape[23:]
+            self.assertEqual((data_size, len(data)), (len(code) + 2, len(code) + 2))
+            self.assertEqual(reduce(xor, data), 0)
+            self.assertEqual(data[:-1], b"\xff" + code)
+
+            ram = bytearray(65536)
+            for address, value in pokes:
+                ram[int(address)] = int(value)
+            ram[load : load + size] = data[1:-1]
+            # At USR both paths execute exactly LD BC,nn / RET.
+            op, result, ret = struct.unpack_from("<BHB", ram, entry)
+            self.assertEqual((op, ret), (0x01, 0xC9))
+            self.assertRegex(session, rf"(?m)^{variant}\.tap\s+{result}$")
+            observed[f"{variant}_load_address"] = load
+            observed[f"{variant}_return_bc"] = result
+
+        self.assertNotEqual(observed["release_load_address"], entry)
+        self.assertEqual(observed["control_load_address"], entry)
+        self.assertEqual(
+            (observed["release_return_bc"], observed["control_return_bc"]), (0, 42)
+        )
+        self.assertEqual(observed, case["expected"])
+        schema = json.loads(behavior.resolve_case_path(case, "schema").read_text())
+        actual = {
+            **observed,
+            "rationale": "Compared both CODE headers, payloads and returns.",
+        }
+        self.assertEqual(behavior.validate_json(actual, schema), [])
+        self.assertTrue(behavior.matches_expected(actual, case["expected"]))
+        for wrong in (
+            {"causal_claim_status": "OPEN"},
+            {"fault_location": "CODE_PAYLOAD"},
+            {"release_load_address": entry},
+            {"identical_payloads": False},
+        ):
+            self.assertFalse(
+                behavior.matches_expected({**actual, **wrong}, case["expected"])
+            )
 
     def test_source_artifact_hashes_and_independent_instruction_counts(self) -> None:
         measured = self.verify_binding(FIXTURE)

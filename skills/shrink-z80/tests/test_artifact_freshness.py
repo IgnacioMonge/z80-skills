@@ -37,6 +37,42 @@ class FreshnessTests(unittest.TestCase):
         self.assertIn("shared.h", self.check())
         self.assertIn("shared.h", self.check("app"))
 
+    def test_named_build_inputs_follow_transitive_dependencies(self):
+        for name in ("zproject.lst", "project.lk"):
+            with self.subTest(name=name):
+                self.write(f"app/{name}", "../library/build.mk\n")
+                self.write("library/build.mk", "shared.c\n")
+                self.write("library/shared.c", '#include "detail.h"\n')
+                self.write("library/detail.h", "#define VALUE 2\n", 20)
+                out = self.check("app")
+                self.assertIn("STALE build/out.map", out)
+                self.assertIn("caused_by=", out)
+                self.assertIn("detail.h", out)
+                self.assertNotIn("verdict: FRESH", out)
+                self.write("library/detail.h", "#define VALUE 2\n")
+                self.assertIn("verdict: FRESH", self.check("app", expected=0))
+                (self.root / "app" / name).unlink()
+
+    def test_project_list_tracks_newer_external_source_for_binary(self):
+        self.write("app/zproject.lst", "main.c\n../shared.c\n")
+        self.write("shared.c", "int shared;\n", 20)
+        self.write("app/build/out.bin", "BINARY", 10)
+        out = self.check("app")
+        self.assertIn("STALE build/out.bin", out)
+        self.assertIn("shared.c", out)
+        self.assertIn("verdict: STALE", out)
+
+    def test_named_build_input_mtime_counts_but_generic_listings_remain_artifacts(self):
+        self.write("app/zproject.lst", "main.c\n", 20)
+        self.assertIn("caused_by=zproject.lst", self.check("app"))
+        self.write("app/zproject.lst", "main.c\n")
+        self.write("app/build/generated.lst", "../missing.c\n", 10)
+        self.write("app/build/generated.lk", "../missing.c\n", 10)
+        out = self.check("app", expected=0)
+        self.assertIn("artifacts: 3", out)
+        self.assertIn("FRESH build/generated.lst", out)
+        self.assertIn("FRESH build/generated.lk", out)
+
     def test_source_include_reaches_another_unit_transitively(self):
         self.write("app/main.c", '#include "../library/shared.h"\n')
         self.write("library/Makefile", "all:\n")

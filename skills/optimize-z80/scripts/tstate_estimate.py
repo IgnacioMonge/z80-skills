@@ -108,7 +108,9 @@ def _split_colon_statements(text):
                 quote = None
             continue
         if ch in {'"', "'"}:
-            quote = ch
+            # AF' is a register suffix, not an opening string delimiter.
+            if ch != "'" or not re.fullmatch(r"\s*ex\s+af\s*,\s*af", "".join(buf), re.I):
+                quote = ch
             buf.append(ch)
             continue
         if ch == ":":

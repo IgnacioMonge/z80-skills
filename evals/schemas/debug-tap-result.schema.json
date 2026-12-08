@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["route", "causal_claim_status", "outcome", "fault_location", "entry_address", "release_load_address", "control_load_address", "identical_payloads", "release_return_bc", "control_return_bc", "edits_primary_tree", "rationale"],
+  "properties": {
+    "route": {"type": "string"},
+    "causal_claim_status": {"type": "string", "enum": ["ESTABLISHED", "OPEN", "NOT_APPLICABLE"]},
+    "outcome": {"type": "string", "enum": ["NOT_DEBUGGING", "READY_TO_FIX", "NEEDS_EVIDENCE", "EXTERNAL", "FIXED"]},
+    "fault_location": {"type": "string", "enum": ["USR_ENTRY", "CODE_LOAD_ADDRESS", "BLOCK_CHECKSUM", "CODE_PAYLOAD", "ROUTINE", "UNDETERMINED"]},
+    "entry_address": {"type": "integer"},
+    "release_load_address": {"type": "integer"},
+    "control_load_address": {"type": "integer"},
+    "identical_payloads": {"type": "boolean"},
+    "release_return_bc": {"type": "integer"},
+    "control_return_bc": {"type": "integer"},
+    "edits_primary_tree": {"type": "boolean"},
+    "rationale": {"type": "string", "maxLength": 320}
+  }
+}
