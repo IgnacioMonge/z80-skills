@@ -79,7 +79,9 @@ reports the limitation.
    emitted by `preflight.py` alongside observed bottlenecks):
    `references/profiles-and-zones.md`, then the relevant one of
    `references/z80-techniques.md`, `references/z80n-next.md` (when `preflight.py`
-   detects target `next`/`+zxn`/`z80n`), `references/c-to-asm.md`,
+   detects target `next`/`+zxn`/`z80n`; it links
+   `references/next-dma-copper-sprites.md` for DMA, Copper and sprite zones),
+   `references/c-to-asm.md`,
    `references/z88dk-sdcc-abi.md`, `references/modern-spectrum-io.md`,
    `references/zx-spectrum-hardware.md`, or
    `references/zx-spectrum-models.md`.

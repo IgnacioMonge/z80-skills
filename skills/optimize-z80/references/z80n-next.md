@@ -5,9 +5,10 @@ Load ONLY when the target matrix includes ZX Spectrum Next / Z80N (`+zxn`,
 explicit `#ifdef` isolation or separate build targets; multi-target projects
 must still pass every declared classic target ceiling from the same build.
 
-DMA, Copper, Layer 2 hardware-sprite driver recipes, and Next hardware
-programming models remain outside this CPU-opcode reference. Count any paging,
-MMU slot, or driver setup separately.
+DMA, Copper and hardware-sprite contracts live in
+[Next DMA, Copper and sprites](next-dma-copper-sprites.md); load it only
+when they are in the active bottleneck or candidate. Count any paging, MMU
+slot, or driver setup separately.
 
 ## High-Value Size And Speed Opcodes
 

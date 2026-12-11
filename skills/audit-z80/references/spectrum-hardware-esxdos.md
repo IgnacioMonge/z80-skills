@@ -86,6 +86,8 @@ and clock rules in [Next timing](../../optimize-z80/references/zx-spectrum-model
 - **DMA bus ownership.** Auto-restart in continuous mode never returns the bus.
   The CPU cannot stop it, except through an interrupt the DMA was told to yield
   to. Require burst mode with a prescaler for any auto-restarting transfer.
+  The full DMA, Copper and sprite contracts are in the
+  [optimize reference](../../optimize-z80/references/next-dma-copper-sprites.md).
 - **Audio headroom.** The mixer rests at 1,536, and the jack keeps only 12
   bits. Summed sources reaching 4,096 wrap and crackle on the jack but not on
   HDMI, so an HDMI-only check cannot clear this.

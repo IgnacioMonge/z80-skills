@@ -14,6 +14,11 @@
 - `audit-z80` adds ZX Spectrum Next hazard checks: the NextReg selection race,
   hardware IM2 exits, the stackless NMI, `$7FFD` against the MMU, Layer 2 write
   mapping, soft-reset residue, SPI/UART/DMA bus limits and audio headroom.
+- `optimize-z80` adds `references/next-dma-copper-sprites.md`. It covers the
+  ZX Spectrum Next DMA programming contract, the copy-cost model against
+  `LDIR`, prescaler and bus ownership, the core 3.03 blitter, Copper list rules,
+  and sprite line budgets. The technique-coverage row moves from Absent to
+  Mentioned.
 
 ### Fixed
 

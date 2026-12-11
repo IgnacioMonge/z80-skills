@@ -61,7 +61,7 @@ coverage never means a technique is proven faster in the current project.
 | Generated event timelines and parameter tracks | Developed | [Timeline assets](timeline-assets.md); source format, timebase and exporter correctness must be verified |
 | Full line/polygon rasterizers and swept-collision implementations | Absent | Bounds/contact contracts are covered; complete clipping/fill/continuous collision engines are not |
 | Z80N extended opcodes (Next CPU size/speed surface) | Developed | [Z80N Next reference](z80n-next.md); Next-only builds or `#ifdef` isolation, `PUSH nn` big-endian pitfall |
-| Next DMA/Copper/hardware-sprite recipes | Absent | Separate peripheral/driver evidence required; no transfer from classic Spectrum |
+| Next DMA/Copper/hardware-sprite recipes | Mentioned | [Next DMA, Copper and sprites](next-dma-copper-sprites.md): programming contracts, cost model and traps from one book source; no driver, and target peripheral evidence still required |
 | MSX/CPC/other peripheral acceleration recipes | Absent | Core Z80 techniques apply; VDP/CRTC/device recipes are outside current references |
 
 ## Research And Evidence
