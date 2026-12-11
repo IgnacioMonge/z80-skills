@@ -76,7 +76,8 @@ PAL reference timing, T-states relative to ULA /INT assertion:
 | 48K | 224 | 69888 | 14335 |
 | 128K / +2 | 228 | 70908 | 14361 |
 | +2A / +3 | 228 | 70908 | Use its distinct contention pattern |
-| Next / clones / other video modes | model-specific | model-specific | measure active configuration |
+| Next | per selected machine timing | per selected timing and 50/60 Hz | 3.5 MHz only; see [Next timing](#zx-spectrum-next-timing) |
+| Clones / other video modes | model-specific | model-specific | measure active configuration |
 
 The approximately 14336 T initial 48K interval includes border/retrace;
 it is not a universal VBlank budget. Some machines shift timing by one T.
@@ -97,6 +98,27 @@ originally used the later model's contended-bank numbering. The linked edition
 includes an editor's correction; apply that correction when choosing hot banks,
 rather than copying the uncorrected rule into a 128/+2 layout.
 
+## ZX Spectrum Next Timing
+
+- NextReg `$07` selects 3.5, 7, 14 or 28 MHz. On core 3.03 every instruction,
+  and every DMA byte, keeps its Zilog T-state count at all four speeds; only
+  the T-state gets shorter.
+- Core 3.02 adds one wait state to every memory read at 28 MHz, except reads
+  from page `$0E`. Writes and I/O get none. Read the core version from
+  NextRegs `$01`/`$0E` before trusting a counted 28 MHz loop.
+- Contention exists only at 3.5 MHz, and NextReg `$08` bit 6 can disable it.
+  Count a timed loop at its real speed on its real core. Never scale a
+  3.5 MHz count by the clock ratio.
+- Whether bank 5 reads (FPGA block RAM) wait at 28 MHz on 3.03 is unmeasured
+  in the cited source. Time, rather than count, exact loops that run there.
+- Code timed against the clock rather than the frame (beeper pitch, bit-banged
+  I2C or serial, delay loops) changes behavior with NextReg `$07`. Pin the
+  speed around it, or derive the delay from the active speed.
+
+Source: István Novák, *Unraveling the ZX Spectrum Next*, vol. 1, ch. 2–5
+(core 3.03.03, 2026), facts paraphrased. Its 28 MHz claims cite
+measurements on an Issue 5 board, not every board or core.
+
 ## IM2, I And Refresh Safety
 
 I supplies the high address byte during refresh even outside IM2. On affected
@@ -109,7 +131,8 @@ the entire possible vector read, including a page-crossing second byte. Avoid
 I=$40-$7F on affected models and check bank mapping for higher addresses.
 Keep stack and handler visible throughout paging. Save/restore the interrupt
 contract when returning to a runtime. DI does not remove the refresh hazard.
-Do not extrapolate snow behavior to +2A/+3, Next or clones.
+Do not extrapolate snow behavior to +2A/+3, Next or clones. Next hardware IM2
+interrupt rules belong to the [audit Next checks](../../audit-z80/references/spectrum-hardware-esxdos.md#zx-spectrum-next-hazards).
 
 Avoiding this failure is ordinary correctness work; deliberately exploiting
 it is a separate DANGEROUS `hardware_timing` candidate with explicit target

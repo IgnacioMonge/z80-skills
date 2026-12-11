@@ -7,9 +7,20 @@
 - A read-only `debug-z80` evaluation compares two Spectrum TAP images with
   identical machine code and grades the diagnosis against their load addresses
   and observed return values.
+- `optimize-z80` documents the Z80N barrel shifts (`BSLA`/`BSRA`/`BSRL`/`BSRF`/
+  `BRLC DE,B`) and `LDDX`/`LDDRX`, plus a flag and timing divergence section.
+  It also adds ZX Spectrum Next clock, core 3.02/3.03 and contention timing
+  rules.
+- `audit-z80` adds ZX Spectrum Next hazard checks: the NextReg selection race,
+  hardware IM2 exits, the stackless NMI, `$7FFD` against the MMU, Layer 2 write
+  mapping, soft-reset residue, SPI/UART/DMA bus limits and audio headroom.
 
 ### Fixed
 
+- The `optimize-z80` Z80N reference now gives the `JP (C)` target as
+  `(PC & $C000) + (in << 6)`; the old formula used `(in & $3F) << 8`. It also
+  no longer claims that `ADD rr,A` keeps a usable carry, and it adds the
+  `LDPIRX` pattern-alignment and `PIXELDN` row-191 traps.
 - `shrink-agent` rejects unsupported register selections and comparisons that
   observe zero bits before starting a ticks run.
 - `shrink-z80` follows sources declared by named build inputs such as

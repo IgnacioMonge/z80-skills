@@ -303,7 +303,7 @@ class TechniqueExamplesTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(
                 binary.read_bytes(),
-                bytes.fromhex("ed 31 ed 8a 12 34 ed 23 ed 27 80 ed 93 ed 30"),
+                bytes.fromhex("ed 31 ed 8a 12 34 ed 23 ed 27 80 ed 93 ed 30 ed 28 ed 2c ed ac ed bc"),
             )
 
 
