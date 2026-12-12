@@ -6,18 +6,8 @@ disable-model-invocation: true
 
 # Audit Z80
 
-Use this file as a lean dispatcher. Load only references selected by the current
-scope. Prefer context-efficient reads, searches, and shell output when the
-runtime provides them.
-
-## Workflow Core
-
-Apply the sibling `$workflow` skill at `../workflow/SKILL.md` as the execution
-control plane. Workflow owns effort, agent topology, dispatch, repair,
-verification, and integration; this skill owns audit modes, evidence gates,
-domain lanes, reporting, and its read-only contract. A workflow route never
-widens that contract. If the sibling skill is unavailable, report the exact
-limitation and continue directly without claiming delegated execution.
+Handle `help`, `version` and `changelog` from this file before loading
+workflow or inspecting the target project. All audits are read-only.
 
 ## Runtime Portability
 
@@ -38,9 +28,8 @@ limitation and continue directly without claiming delegated execution.
   stop.
 - `auto` (default): preflight, then choose focused, standard, or deep demand;
   end with a craft pass.
-- `full` / `diverge`: force broad category coverage, including the complete
-  craft review; depth still adapts to the
-  evidence and available agent capacity.
+- `full` / `diverge` cover every applicable category and the complete craft
+  review at the depth supported by the evidence.
 - `diff [<base>..<head>]`: audit the correctness risk a change set introduces
   or exposes; without a range, review the branch and uncommitted changes
   against the default branch's merge base.
@@ -50,12 +39,24 @@ limitation and continue directly without claiming delegated execution.
 - Focused modes: `asm`, `c`, `abi`, `isr`, `memory`, `spectrum-hw`, `esxdos`,
   `toolchain`, `copt`, `map`.
 
-For every real audit, read `references/hard-contract.md`,
-`references/dispatcher.md`, and `references/preflight.md`; in `diff` mode, also
-read `references/change-review.md`; in `craft`, `auto`, and `full` modes, also
-read `references/craft-review.md`. Read
-`references/agent-orchestration.md` only when more than one independent
-investigation lane is useful.
+## Workflow Core
+
+For audits, apply `$workflow` at `../workflow/SKILL.md`. A workflow route never
+widens the read-only contract. If the sibling skill is unavailable, report the
+limitation and work directly. Hand one observed failure with unresolved
+causality to `$debug-z80`.
+
+1. Read `references/hard-contract.md`. Build one profile and evidence digest
+   with `references/preflight.md`. In `preflight` mode report it and stop.
+2. Follow `references/dispatcher.md` for the selected mode. Load only checks
+   relevant to the scope and its proof boundaries. Use `references/change-review.md`
+   for `diff` and the range in `craft diff`.
+3. Use `references/craft-review.md` for `craft` and the craft pass in `auto`,
+   `full` or `diverge`. Reuse the profile. Skip that pass when the user requests
+   correctness only.
+4. Load `references/agent-orchestration.md` only for independent lanes that add
+   value. Pass their briefs to `$workflow`. Load `references/external-research.md`
+   only on a dispatcher research trigger.
 
 ## Domain Demand
 
@@ -75,42 +76,12 @@ standards. In `auto`, stop after risk-prioritized lanes cease changing the
 result. In explicit `full`, cover every applicable lane or state that the audit
 is incomplete.
 
-## First Actions
+## Promotion and reporting
 
-1. Resolve the skill directory before invoking bundled scripts.
-2. Parse scope and mode; narrow only on an explicit user limit.
-3. Build one project profile and one evidence digest.
-4. Select domain references from `references/dispatcher.md`.
-5. Select domain lanes from `references/agent-orchestration.md` and pass their
-   briefs to `$workflow` when demand is standard or deep.
-6. Read `references/external-research.md` only when a research trigger in
-   `references/dispatcher.md` fires.
-7. Treat scripts, agents, prior knowledge, and web sources as candidate
-   generators. The main agent verifies every promoted finding.
+Scripts, agents, prior knowledge and web sources supply leads. The main agent
+applies `references/promotion-gate.md` to current source or fresh artifacts.
+Verify reachability, ABI, stack, flags, registers, interrupt state, memory
+layout, generated code and target constraints as applicable.
 
-## Reference Map
-
-- Evidence and sandbox rules: `references/hard-contract.md`
-- Preflight and profile: `references/preflight.md`
-- Routing and scripts: `references/dispatcher.md`
-- Change-set scope and named risks: `references/change-review.md`
-- Expert craft review and verdict: `references/craft-review.md`
-- Domain lanes for delegated analysis: `references/agent-orchestration.md`
-- External discovery: `references/external-research.md`,
-  `references/research-method.md`
-- Promotion: `references/promotion-gate.md`
-- Reporting: `references/reporting.md`
-- Domain checks: `references/asm-abi.md`, `references/c-memory.md`,
-  `references/isr-map.md`, `references/sdcc-z88dk-quirks.md`,
-  `references/spectrum-hardware-esxdos.md`
-
-## Core Rules
-
-- Findings first; except for `preflight` mode, place profile and coverage context
-  after findings. Never edit project code during an audit.
-- Hand one observed failure with unresolved causality to `$debug-z80`; keep a
-  requested preventive or broad correctness review here.
-- Promote only current-code or fresh-artifact evidence.
-- Verify reachability, ABI, stack, flags, registers, interrupt state, memory
-  layout, generated-code reality, and target constraints as applicable.
-- If no finding survives, say so and identify the strongest residual risk.
+Use `references/reporting.md`. Put findings before profile and coverage. If
+none survive, say so and identify the strongest residual risk.

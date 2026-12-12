@@ -92,6 +92,15 @@ threshold (user figure, else 30 B net). Put smaller ones in one tail line.
   rule), and `static` locals on non-recursive, non-ISR leaf functions to drop
   `IX` frame prologues and `DD` prefixes.
 
+## 8. Repeated machine code -> shared routine
+
+Use `[outline_candidates]` to find repeated byte sequences. Check each site
+against the listing for complete instructions, data, interior branch targets,
+stack-relative access and register/flag contracts. Verify the proposed
+`call-helper` or `jp-tail` preserves control flow and timing. Recount the
+helper, return, calls or jumps and bank transitions on each pressure target.
+Exclude overlapping sites and savings already counted under frame idioms.
+
 ## Then, when the census, triggers, stall, or user points there
 
 - `arch`: protocol skeletons, data-driven state machines, buffer lifetimes.
@@ -116,4 +125,4 @@ threshold (user figure, else 30 B net). Put smaller ones in one tail line.
 - `external-research.md`: run only when a research trigger in `dispatcher.md` fires.
 
 Winners can subsume each other: moving a routine removes its idiom and ABI
-counts. Re-run the census after each accepted family.
+counts. Re-run the census only when the linked inputs or threshold change.

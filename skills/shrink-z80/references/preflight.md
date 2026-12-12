@@ -20,7 +20,7 @@ Record these items before a `scan`:
 
 - Run `<python> "$SKILL_DIR/scripts/preflight_scan.py" <scope>` when the build configuration is spread across multiple files.
 - Run `<python> "$SKILL_DIR/scripts/map_summary.py" <mapfile>` whenever a `.map` is selected; if several maps exist, choose explicitly or use `--all` for comparison.
-- Run `<python> "$SKILL_DIR/scripts/winner_census.py" --map <map> --bin <CODE.bin> --origin <origin> --overlay <NAME>=<bin> ...` once per linked target before category-specific scanners.
+- In `preflight` mode stop after the profile. For linked analysis use the census and threshold rules in [dispatcher](dispatcher.md#baseline).
 - Run `<python> "$SKILL_DIR/scripts/libpull_scan.py" <scope> [map]` when the census or user points at library/helper drag.
 
 ## Baseline note
@@ -51,7 +51,7 @@ If a value is unknown, say `unknown`. Do not fake precision.
 - Run bundled `$SKILL_DIR/scripts/artifact_freshness.py <scope>` before any
   EXACTO claim from `.map`/`.lst`/binaries.
 - Run bundled `$SKILL_DIR/scripts/map_summary.py <map>` and read
-  `[resident_vs_banked_heuristic]` and `[crt_startup_drag]` before micro work.
+  `[resident_vs_banked_heuristic]` and `[crt_startup_drag]` before micro work that relies on linked evidence.
 - If freshness is STALE: rebuild in a disposable worktree or mark REQUIERE BUILD.
 
 ## Freshness modes (P3)

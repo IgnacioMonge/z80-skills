@@ -9,13 +9,14 @@ import re
 import shutil
 import subprocess
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 
 COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
     sys.path.append(str(COMMON_SCRIPTS))
 
-from scan_common import EXCLUDE_DIRS, HOST_ONLY_DIRS  # noqa: E402
+from scan_common import EXCLUDE_DIRS, GENERATED_DIRS, HOST_ONLY_DIRS, TOP_LEVEL_FILES, walk_files  # noqa: E402
 
 try:
     import tomllib
@@ -38,26 +39,9 @@ ARTIFACT_GLOBS = {
     "sdcc_dumps": ["*.adb", "*.adb.json", "*.dump", "*.ic", "*.graph"],
 }
 CORE_IGNORE_DIRS = EXCLUDE_DIRS | {".mex"}
-SOURCE_IGNORE_DIRS = CORE_IGNORE_DIRS | {
-    "build",
-    "release",
-    "dist",
-    "obj",
-    "out",
-    "gen",
-    "generated",
-}
-ARTIFACT_IGNORE_DIRS = CORE_IGNORE_DIRS
-
-
-def ignored(p: Path, root: Path, ignore_dirs=SOURCE_IGNORE_DIRS) -> bool:
-    # Match ignore_dirs only against path components inside root, so a repo that
-    # happens to live under a dir named build/dist/... is still scanned.
-    try:
-        parts = p.relative_to(root).parts
-    except ValueError:
-        parts = p.parts
-    return any(part in ignore_dirs for part in parts)
+GENERATED_OUTPUT_DIRS = GENERATED_DIRS | {"dist"}
+SOURCE_IGNORE_DIRS = GENERATED_OUTPUT_DIRS | {"release"}
+BUILD_FILES = {name.lower() for name in TOP_LEVEL_FILES}
 
 
 def run(cmd, cwd, timeout=5):
@@ -83,34 +67,21 @@ def rel(p: Path, root: Path) -> str:
         return str(p)
 
 
-def visible_files(root: Path, ignore_dirs=SOURCE_IGNORE_DIRS):
-    for p in root.rglob("*"):
-        if ignored(p, root, ignore_dirs) or not p.is_file():
-            continue
-        yield p
-
-
-GENERATED_OUTPUT_DIRS = {"build", "obj", "out", "gen", "generated", "tmp", "dist"}
-
-
-def find_artifacts(root: Path):
-    out = {}
-    for key, globs in ARTIFACT_GLOBS.items():
-        hits = []
-        for g in globs:
-            hits.extend(root.rglob(g))
-        filtered = []
-        for p in hits:
-            if ignored(p, root, ARTIFACT_IGNORE_DIRS):
+def inventory(root: Path):
+    sources = []
+    artifacts = {key: [] for key in ARTIFACT_GLOBS}
+    for path in walk_files(root, CORE_IGNORE_DIRS):
+        relative = path.relative_to(root)
+        dirs = {part.lower() for part in relative.parts[:-1]}
+        if SOURCE_IGNORE_DIRS.isdisjoint(dirs):
+            sources.append(path)
+        for key, globs in ARTIFACT_GLOBS.items():
+            if not any(fnmatch(path.name, glob) for glob in globs):
                 continue
-            r = rel(p, root)
-            if key == "generated_asm":
-                parts = {part.lower() for part in Path(r).parts[:-1]}
-                if not (parts & GENERATED_OUTPUT_DIRS):
-                    continue
-            filtered.append(r)
-        out[key] = sorted(set(filtered))[:120]
-    return out
+            if key == "generated_asm" and GENERATED_OUTPUT_DIRS.isdisjoint(dirs):
+                continue
+            artifacts[key].append(relative.as_posix())
+    return sources, {key: sorted(paths)[:120] for key, paths in artifacts.items()}
 
 
 def is_host_only(p: Path, root: Path) -> bool:
@@ -121,14 +92,14 @@ def is_host_only(p: Path, root: Path) -> bool:
     return any(part.lower() in HOST_ONLY_DIRS for part in parts)
 
 
-def detect_sources(root: Path):
+def detect_sources(root: Path, files: list[Path]):
     exts = {".c": 0, ".h": 0, ".asm": 0, ".s": 0, ".inc": 0, ".py": 0}
     newest = None
-    for p in visible_files(root):
+    for p in files:
         e = p.suffix.lower()
         if e in exts:
             exts[e] += 1
-        if e in SOURCE_EXTS and not is_host_only(p, root):
+        if (e in SOURCE_EXTS or e == ".mk" or p.name.lower() in BUILD_FILES) and not is_host_only(p, root):
             m = p.stat().st_mtime
             if newest is None or m > newest[1]:
                 newest = (p, m)
@@ -196,10 +167,10 @@ def load_policy(root: Path):
     return {"status": "inferred", "path": None, "data": {}}
 
 
-def _path_tokens(root: Path) -> tuple[set[str], set[str]]:
+def _path_tokens(root: Path, files: list[Path]) -> tuple[set[str], set[str]]:
     dirs: set[str] = set()
     stems: set[str] = set()
-    for p in visible_files(root):
+    for p in files:
         r = rel(p, root).lower()
         parts = Path(r).parts
         dirs.update(parts[:-1])
@@ -207,19 +178,26 @@ def _path_tokens(root: Path) -> tuple[set[str], set[str]]:
     return dirs, stems
 
 
-def content_hints(root: Path):
+def content_hints(files: list[Path]):
     hints = set()
     hardware = set()
     abi = set()
     toolchain = set()
     scan_exts = {".asm", ".s", ".inc", ".c", ".h", ".cfg", ".ld", ".lst", ".lis"}
-    for p in visible_files(root):
-        if p.suffix.lower() not in scan_exts:
+    for p in files:
+        recipe = p.name.lower() in BUILD_FILES or p.suffix.lower() == ".mk"
+        if not recipe and p.suffix.lower() not in scan_exts:
             continue
         try:
-            t = p.read_text(errors="ignore").lower()[:200000]
-        except Exception:
+            with p.open(encoding="utf-8", errors="ignore") as stream:
+                t = stream.read(200000).lower()
+        except OSError:
             continue
+        if recipe:
+            if p.suffix.lower() in {".cmd", ".bat"}:
+                t = re.sub(r"(?m)^[ \t]*(?:@?rem\b|::).*", "", t)
+            else:
+                t = re.sub(r"(?<!\S)#.*", "", t)
         if re.search(r"\bout\s*\(\s*(?:0xfe|\$fe|254)\b|\+zx\b|\bspectrum\b|\besxdos\b|\bdivmmc\b", t):
             hints.add("zx-spectrum")
         if re.search(r"\bout\s*\(\s*(?:0xfe|\$fe|254)\b", t):
@@ -282,14 +260,15 @@ def content_hints(root: Path):
     return hints, hardware, abi, toolchain
 
 
-def detect_target(root: Path, artifacts, hints, policy):
+def detect_target(dirs, tokens, artifacts, hints, policy):
     declared = str(policy.get("data", {}).get("target", "") or "").strip()
     if declared and declared != "unknown":
         return {"target": declared, "source": "policy"}
-    dirs, tokens = _path_tokens(root)
+    if "next" in hints:
+        return {"target": "next", "source": "hints"}
     if "zx-spectrum" in hints or "spectrum" in tokens or artifacts.get("taps"):
         return {"target": "zx-spectrum", "source": "hints"}
-    if "next" in hints or "next" in dirs or tokens & {"zxnext", "specnext", "zxn"}:
+    if "next" in dirs or tokens & {"zxnext", "specnext", "zxn"}:
         return {"target": "next", "source": "hints"}
     for target in ("msx", "cpc", "cpm", "rc2014"):
         if target in hints or target in tokens:
@@ -325,14 +304,10 @@ def policy_rejects(policy):
     return sorted(rejected)
 
 
-def detect_build_hints(root: Path, policy):
+def detect_build_hints(root: Path, files: list[Path], policy):
     data = policy.get("data", {}) if isinstance(policy.get("data"), dict) else {}
     build = data.get("build", {}) if isinstance(data.get("build", {}), dict) else {}
-    files = []
-    for name in ("Makefile", "makefile", "GNUmakefile", "build.ps1", "build.bat"):
-        path = root / name
-        if path.is_file():
-            files.append(name)
+    recipes = sorted(p.name for p in files if p.parent == root and p.name.lower() in BUILD_FILES)
     tools = {}
     for name in (
         "make",
@@ -357,13 +332,12 @@ def detect_build_hints(root: Path, policy):
         tools[name] = bool(shutil.which(name))
     return {
         "policy_command": str(build.get("command", "") or ""),
-        "files": files,
+        "files": recipes,
         "tools": tools,
         "note": "hints only; preflight does not run builds",
     }
 
-def detect_profile(root: Path, artifacts, sources, hints):
-    _, tokens = _path_tokens(root)
+def detect_profile(tokens, artifacts, sources, hints):
     profile = list(hints)
     if "spectrum" in tokens or "zx" in tokens or artifacts.get("taps"):
         profile.append("zx-spectrum")
@@ -410,16 +384,17 @@ def main():
     root = Path(args.root).resolve()
     git_branch = run(["git", "branch", "--show-current"], root)
     git_status = run(["git", "status", "--short", "--branch"], root)
-    artifacts = find_artifacts(root)
-    sources, newest_source = detect_sources(root)
+    files, artifacts = inventory(root)
+    sources, newest_source = detect_sources(root, files)
+    dirs, tokens = _path_tokens(root, files)
     policy = load_policy(root)
-    hints, hardware_hints, abi_hints, toolchain_hints = content_hints(root)
-    target = detect_target(root, artifacts, hints, policy)
-    profiles = detect_profile(root, artifacts, sources, hints)
+    hints, hardware_hints, abi_hints, toolchain_hints = content_hints(files)
+    target = detect_target(dirs, tokens, artifacts, hints, policy)
+    profiles = detect_profile(tokens, artifacts, sources, hints)
     forced_profile = str(policy.get("data", {}).get("profile", "") or "").strip()
     if forced_profile and forced_profile != "auto":
         profiles = sorted(set(profiles + [forced_profile]))
-    build_hints = detect_build_hints(root, policy)
+    build_hints = detect_build_hints(root, files, policy)
     recommended = recommend_references(
         target, hints, toolchain_hints, abi_hints, build_hints
     )

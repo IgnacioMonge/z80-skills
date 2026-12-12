@@ -9,7 +9,7 @@ COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
     sys.path.append(str(COMMON_SCRIPTS))
 
-from scan_common import compute_stack_gap, fmt_hex, is_excluded, load_symbol_table  # noqa: E402
+from scan_common import compute_stack_gap, fmt_hex, load_symbol_table, walk_files  # noqa: E402
 
 IMPORTANT = [
     "__CODE_head", "__CODE_tail", "__CODE_size", "__DATA_head", "__DATA_tail", "__DATA_size",
@@ -39,8 +39,15 @@ def parse_args(argv: list[str]) -> tuple[str, Path]:
 def pick_symbol_file(path: Path) -> tuple[Path, list[Path], str]:
     if path.is_file():
         return path, [path], "explicit file"
-    maps = sorted(p for p in path.rglob("*.map") if not is_excluded(p))
-    syms = sorted(p for p in path.rglob("*.sym") if not is_excluded(p))
+    maps, syms = [], []
+    for candidate in walk_files(path):
+        suffix = candidate.suffix.lower()
+        if suffix == ".map":
+            maps.append(candidate)
+        elif suffix == ".sym":
+            syms.append(candidate)
+    maps.sort()
+    syms.sort()
     candidates = maps + syms
     if not candidates:
         raise SystemExit(f"no .map or .sym file found under {path}")

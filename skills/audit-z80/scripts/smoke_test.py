@@ -17,7 +17,8 @@ def run(script: str, target: Path, *args: str) -> str:
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / ".worktrees" / "app"
+        root.mkdir(parents=True)
         for name in ("src", "asm", "build", "lib", "vendor", "tools"):
             (root / name).mkdir()
         (root / "src" / "api.h").write_text("#define FAST __z88dk_fastcall\ntypedef unsigned char u8;\n__smallc int foo(uint8_t a);\nint bar(uint8_t a) __sdcccall(0);\nFAST void baz(uint8_t a);\nu8 typed(u8 a);\nvoid reg_cb(void (*cb)(void));\n", encoding="utf-8")

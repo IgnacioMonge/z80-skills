@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import re
 import time
+from functools import cache
 from pathlib import Path
 
 from scan_common import (
@@ -62,16 +63,10 @@ def mtime(path: Path) -> float:
         return 0.0
 
 
-def is_generated_asm(path: Path) -> bool:
-    parts = {p.lower() for p in path.parts}
-    return path.suffix.lower() in ASM_EXTS and bool(
-        parts & {"build", "obj", "out", "gen", "generated", "tmp", "dist"}
-    )
-
-
 def is_declared_generated_source(path: Path) -> bool:
     try:
-        head = path.read_text(encoding="utf-8", errors="ignore")[:4096].lower()
+        with path.open(encoding="utf-8", errors="ignore") as stream:
+            head = stream.read(4096).lower()
     except OSError:
         return False
     return any(marker in head for marker in GENERATED_SOURCE_MARKERS)
@@ -83,12 +78,10 @@ def classify(path: Path) -> str:
         return "source"
     if suf in {".map", ".sym", ".lst", ".lis", ".rel", ".ihx", ".lk", ".noi", ".mem"}:
         return "artifact"
-    if suf in BINARY_ARTIFACT_EXTS:
-        parts = {part.lower() for part in path.parts}
-        if suf in AMBIGUOUS_ASSET_EXTS and not (parts & OUTPUT_DIRS):
-            return "source"
-        return "artifact"
-    if is_generated_asm(path):
+    in_output = any(part.lower() in OUTPUT_DIRS for part in path.parts[:-1])
+    if suf in AMBIGUOUS_ASSET_EXTS and not in_output:
+        return "source"
+    if suf in BINARY_ARTIFACT_EXTS or (suf in ASM_EXTS and in_output):
         return "artifact"
     if suf in SOURCE_ONLY:
         return "source"
@@ -194,27 +187,12 @@ def declared_sources(sources: list[Path]) -> tuple[list[Path], set[str]]:
                     continue
                 if path not in found:
                     found.add(path)
-                    if classify(path) == "source":
-                        if path.name in UNIT_MARKERS or path.suffix.lower() == ".mk":
-                            pending.append(path)
-                        else:
-                            pending.insert(0, path)
+                    # Explicit inputs can be generated ASM with further dependencies.
+                    if path.name in UNIT_MARKERS or path.suffix.lower() == ".mk":
+                        pending.append(path)
+                    else:
+                        pending.insert(0, path)
     return sorted(found, key=str), unresolved
-
-
-def staged_generated_for(
-    artifact: Path, sources: list[Path], scope_base: Path, mode: str
-) -> set[Path]:
-    if mode != "per-unit":
-        return set()
-    artifact_unit = unit_root(artifact, scope_base).resolve()
-    return {
-        source.resolve()
-        for source in sources
-        if is_declared_generated_source(source)
-        and unit_root(source, scope_base).resolve() == artifact_unit
-        and mtime(artifact) >= mtime(source)
-    }
 
 
 def main() -> int:
@@ -250,7 +228,7 @@ def main() -> int:
     sources: list[Path] = []
     artifacts: list[Path] = []
     for path in scope.files:
-        kind = classify(path)
+        kind = classify(path.relative_to(scope.base.parent))
         if kind == "source" and not is_host_only_path(path, scope.base):
             sources.append(path)
         elif kind == "artifact":
@@ -278,9 +256,21 @@ def main() -> int:
         print("verdict: SUSPICIOUS")
         return 1
 
-    staged_generated = set().union(
-        *(staged_generated_for(art, sources, scope.base, args.mode) for art in artifacts)
-    )
+    # Reuse marker reads only for this invocation. Each artifact has its own cutoff.
+    is_generated = cache(is_declared_generated_source)
+
+    def staged_generated_for(artifact: Path, inputs: list[Path]) -> set[Path]:
+        if args.mode != "per-unit":
+            return set()
+        unit = unit_root(artifact, scope.base).resolve()
+        return {
+            source.resolve()
+            for source in inputs
+            if is_generated(source) and unit_root(source, scope.base).resolve() == unit
+            and mtime(artifact) >= mtime(source)
+        }
+
+    staged_generated = set().union(*(staged_generated_for(art, sources) for art in artifacts))
 
     global_sources, _ = declared_sources(sources)
     newest_src = max(global_sources, key=mtime)
@@ -334,9 +324,7 @@ def main() -> int:
             )
         rel_srcs, unresolved = unit_sources[relevance_key]
         unresolved_dependencies.update(unresolved)
-        staged_for_artifact = staged_generated_for(
-            art, rel_srcs, scope.base, args.mode
-        )
+        staged_for_artifact = staged_generated_for(art, rel_srcs)
         rel_srcs = [
             source for source in rel_srcs if source.resolve() not in staged_for_artifact
         ]

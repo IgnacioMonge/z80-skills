@@ -4,7 +4,7 @@ Use this file as a pre-submit guard against shallow shrink passes.
 
 ## Do not finalize if you have done any of these
 
-- skipped `winner_census.py`, or ran generic scanners before it
+- skipped an applicable linked `winner_census.py` pass or ran category scanners before it
 - ranked or investigated candidates below the materiality threshold
 - dismissed a resident-to-overlay move as "moving overlay code"
 

@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from scan_common import C_EXTS, TEXT_EXTS, TOP_LEVEL_FILES, active_source_lines, is_excluded, map_symbol_is_runtime, read_text_lines, rel_path, resolve_scope, resolve_target_scope, print_scope
+from scan_common import C_EXTS, TEXT_EXTS, TOP_LEVEL_FILES, Scope, active_source_lines, map_symbol_is_runtime, read_text_lines, rel_path, resolve_scope, resolve_target_scope, print_scope
 
 HELPER_PATTERNS = {
     "sdcc": re.compile(r"(__mul|__div|__mod|printf|sprintf|snprintf|scanf|malloc|free|strlen|strcmp|strcpy|strcat|memcpy|memset)", re.IGNORECASE),
@@ -35,11 +35,10 @@ LOOP_LIB_RE = re.compile(r"\b(strlen|strcmp|memcpy|memset)\s*\(")
 SYMBOL_RE = re.compile(r"^(\S+)\s*=\s*\$([0-9A-Fa-f]+)\s*;")
 
 
-def detect_backend(target: Path) -> str:
-    scope = resolve_scope(target, TEXT_EXTS)
+def detect_backend(files: list[Path]) -> str:
     build_parts: list[str] = []
     source_parts: list[str] = []
-    for path in scope.files[:200]:
+    for path in files[:200]:
         lines, skipped = read_text_lines(path)
         if not skipped:
             snippet = "\n".join(lines)[:4000]
@@ -66,21 +65,6 @@ def detect_backend(target: Path) -> str:
     return "unknown"
 
 
-def map_candidates(root: Path) -> list[Path]:
-    if root.is_file() and root.suffix.lower() == ".map":
-        return [root]
-    if root.is_dir():
-        return sorted(p for p in root.rglob("*.map") if not is_excluded(p))
-    return []
-
-
-def choose_map(project: Path, explicit: str | None) -> Path | None:
-    if explicit:
-        return Path(explicit).resolve()
-    maps = map_candidates(project)
-    return maps[0] if len(maps) == 1 else None
-
-
 def load_heavy_symbols(map_path: Path, backend: str) -> list[str]:
     regex = HELPER_PATTERNS.get(backend, HELPER_PATTERNS["unknown"])
     symbols: list[str] = []
@@ -91,8 +75,7 @@ def load_heavy_symbols(map_path: Path, backend: str) -> list[str]:
     return sorted(set(symbols))
 
 
-def scan_sources(target: Path) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
-    scope = resolve_target_scope(target, C_EXTS)
+def scan_sources(scope: Scope) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
     calls: list[str] = []
     arith: list[str] = []
     const_arith: list[str] = []
@@ -188,12 +171,16 @@ def main() -> int:
     target = Path(args.target).resolve()
     scope = resolve_target_scope(target, C_EXTS)
     print_scope(scope)
-    backend = detect_backend(target)
+    files = resolve_scope(target, TEXT_EXTS).files
+    backend = detect_backend(files)
     print(f"backend: {backend}")
     if backend == "sccz80":
         print("backend_note: sccz80 helper matching is candidate/manual-only; verify with generated ASM/listing before byte claims")
 
-    map_path = choose_map(target, args.map)
+    maps = sorted(p for p in files if p.suffix.lower() == ".map")
+    map_path = maps[0] if len(maps) == 1 else None
+    if args.map:
+        map_path = Path(args.map).resolve()
     heavy: list[str] = []
     print("\n[map_heavy_symbols]")
     if map_path and map_path.exists():
@@ -201,7 +188,6 @@ def main() -> int:
         heavy = load_heavy_symbols(map_path, backend)
         print("none" if not heavy else "\n".join(heavy[:80]))
     else:
-        maps = map_candidates(target)
         if len(maps) > 1:
             print("multiple maps found; pass explicit map path")
             for path in maps:
@@ -210,7 +196,7 @@ def main() -> int:
         else:
             print("no map")
 
-    calls, arith, const_arith, small_mem, loop_libs = scan_sources(target)
+    calls, arith, const_arith, small_mem, loop_libs = scan_sources(scope)
     sections = [
         ("c_function_candidates", calls, 80),
         ("c_arithmetic_candidates", arith, 100),

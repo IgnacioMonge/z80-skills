@@ -82,6 +82,7 @@ class ValidateSkillsTest(unittest.TestCase):
         for content, expected in (
             ("# No frontmatter", "No YAML frontmatter found"),
             ("---\nname: example\n", "Invalid frontmatter format"),
+            (f"---\n{FRONTMATTER}---oops\n", "Invalid frontmatter format"),
         ):
             with self.subTest(content=content):
                 (self.directory / "SKILL.md").write_text(content, encoding="utf-8")
@@ -104,18 +105,23 @@ class ValidateSkillsTest(unittest.TestCase):
                 self.assertEqual(self.check(frontmatter), (False, f"Missing '{field}' in frontmatter"))
 
     def test_invalid_names_are_rejected(self):
-        for name in ("Example", "with_underscore", "-example", "example-", "two--hyphens", "a" * 65, 3, None):
+        for name in ("", "  ", "Example", "with_underscore", "-example", "example-", "two--hyphens", "a" * 65, 3, None):
             with self.subTest(name=name):
                 self.assertFalse(self.check(yaml.safe_dump({"name": name, "description": "Example"}))[0])
 
     def test_invalid_descriptions_are_rejected(self):
-        for description in (3, None, "<example>", "a" * 1025, "[TODO: explain]"):
+        for description in ("", "  ", 3, None, "<example>", "a" * 1025, "[TODO: explain]"):
             with self.subTest(description=description):
                 self.assertFalse(self.check(yaml.safe_dump({"name": "example", "description": description}))[0])
 
     def test_name_and_description_limits_and_utf8_are_accepted(self):
         valid, message = self.check(yaml.safe_dump({"name": "a" * 64, "description": "ñ" * 1024}))
         self.assertTrue(valid, message)
+
+    def test_empty_instructions_are_rejected(self):
+        for body in ("", "  \n\t"):
+            with self.subTest(body=body):
+                self.assertFalse(self.check(body=body)[0])
 
     def test_instruction_placeholders_outside_fences_are_rejected(self):
         for body in ("[TODO: finish]\n", "   [TODO: finish] \t\n", "```text\nexample\n```\n[TODO: finish]\n"):

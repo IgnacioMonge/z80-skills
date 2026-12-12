@@ -20,8 +20,27 @@
   and sprite line budgets. The technique-coverage row moves from Absent to
   Mentioned.
 
+### Changed
+
+- `audit-z80` and `shrink-z80` read each preflight text file at most once.
+  `optimize-z80` inventories sources and artifacts in one directory walk.
+  Shrink freshness checks reuse generated-source markers within each run.
+- The three analysis skills load fewer instructions for routine requests.
+  `shrink-z80` separates local byte estimates from linked scans, passes the
+  per-candidate threshold to the census and explains how to verify repeated
+  code sequences.
+
 ### Fixed
 
+- Audit and shrink scanners find sources and maps inside explicitly selected
+  worktrees while skipping excluded directories below the requested root.
+- `optimize-z80` checks build recipes for target flags, excludes generated
+  assembly under `tmp` from source hints and prioritizes Next signals over
+  shared Spectrum hardware or TAP files. Explicit project policy still wins.
+- `shrink-z80` follows dependencies of explicitly included generated assembly
+  and no longer treats a project under `tmp` or `build` as generated output.
+- Skill validation rejects blank names, descriptions and instructions, and
+  malformed closing frontmatter delimiters.
 - The `optimize-z80` Z80N reference now gives the `JP (C)` target as
   `(PC & $C000) + (in << 6)`; the old formula used `(in & $3F) << 8`. It also
   no longer claims that `ADD rr,A` keeps a usable carry, and it adds the

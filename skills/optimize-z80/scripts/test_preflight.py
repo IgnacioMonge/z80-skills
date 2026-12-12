@@ -128,6 +128,71 @@ class PreflightTest(unittest.TestCase):
                 refs,
             )
 
+    def test_next_hints_take_precedence_over_shared_spectrum_hardware(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "main.asm").write_text(
+                "nextreg $07, 0\n  out ($fe), a\n", encoding="utf-8"
+            )
+            (root / "loader.tap").write_bytes(b"\x00\x00")
+            for declared in (None, "zx-spectrum"):
+                with self.subTest(declared=declared):
+                    if declared:
+                        (root / "z80opt.toml").write_text(
+                            f'target = "{declared}"\n', encoding="utf-8"
+                        )
+                    data = json.loads(subprocess.check_output(
+                        [sys.executable, str(MODULE), str(root), "--json"], text=True
+                    ))
+                    self.assertIn("next", data["content_hints"])
+                    self.assertIn("zx-spectrum", data["content_hints"])
+                    self.assertEqual(data["target"], {
+                        "target": declared or "next",
+                        "source": "policy" if declared else "hints",
+                    })
+
+    def test_next_build_recipe_and_artifact_inventory(self):
+        for recipe in ("Makefile", "build.sh"):
+            with self.subTest(recipe=recipe), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "build").mkdir()
+                (root / "vendor").mkdir()
+                (root / "vendor" / "other.map").touch()
+                (root / "main.asm").write_text("ret\\n", encoding="utf-8")
+                (root / "build" / "loader.tap").touch()
+                (root / "build" / "code.asm").touch()
+                (root / "build" / "overlay_sizes.json").touch()
+                (root / recipe).write_text("zcc +zxn -compiler=sdcc main.asm\\n", encoding="utf-8")
+                data = json.loads(subprocess.check_output(
+                    [sys.executable, str(MODULE), str(root), "--json"], text=True
+                ))
+                self.assertEqual(data["target"]["target"], "next")
+                self.assertEqual(data["build_hints"]["files"], [recipe])
+                self.assertIn("sdcc", data["toolchain_hints"])
+                self.assertEqual(data["sources"][".asm"], 1)
+                self.assertEqual(data["artifacts"]["maps"], [])
+                self.assertEqual(data["artifacts"]["generated_asm"], ["build/code.asm"])
+                for key in ("size_reports", "overlay_sizes"):
+                    self.assertEqual(data["artifacts"][key], ["build/overlay_sizes.json"])
+
+    def test_inactive_next_recipe_and_generated_asm_do_not_override_classic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tmp").mkdir()
+            (root / "tmp" / "old.asm").write_text("nextreg $07, 0\n", encoding="utf-8")
+            (root / "Makefile").write_text(
+                "# zcc +zxn -compiler=sdcc\nzcc +zx main.c # +zxn disabled\n", encoding="utf-8"
+            )
+            (root / "build.cmd").write_text("@REM zcc +zxn\n:: zcc +zxn\n", encoding="utf-8")
+            data = json.loads(subprocess.check_output(
+                [sys.executable, str(MODULE), str(root), "--json"], text=True
+            ))
+            self.assertEqual(data["target"]["target"], "zx-spectrum")
+            self.assertNotIn("next", data["content_hints"])
+            self.assertNotIn("sdcc", data["toolchain_hints"])
+            self.assertEqual(data["sources"][".asm"], 0)
+            self.assertEqual(data["artifacts"]["generated_asm"], ["tmp/old.asm"])
+
     def test_detects_compression_and_bitint_hints(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -40,7 +40,9 @@ PATTERNS = {
 ARTIFACT_EXTS = {".map", ".lst", ".lis", ".sym", ".opt", ".rul", ".rel", ".ihx", ".lk", ".noi", ".mem"}
 
 
-def _detect_auto_triggers(files: list[Path]) -> list[tuple[str, str]]:
+def scan_preflight(files: list[Path], base: Path) -> tuple[dict[str, list[str]], list[tuple[str, str]]]:
+    compiled = {key: re.compile("|".join(patterns), re.I) for key, patterns in PATTERNS.items()}
+    sections = {key: [] for key in PATTERNS}
     has_z88dk = False
     has_crt_pragmas = False
     has_sdcc = False
@@ -54,6 +56,8 @@ def _detect_auto_triggers(files: list[Path]) -> list[tuple[str, str]]:
         lines, skipped = read_text_lines(path)
         if skipped:
             continue
+        for key, pattern in compiled.items():
+            collect_pattern_hits(path, base, lines, pattern, sections[key], 20)
         text = "\n".join(line for _, line in active_source_lines(path, lines))
         if not text:
             continue
@@ -104,7 +108,7 @@ def _detect_auto_triggers(files: list[Path]) -> list[tuple[str, str]]:
             "bitint_trap",
             "check _BitInt(N) non-native width runtime bloat trap in c-patterns.md",
         ))
-    return triggers
+    return sections, triggers
 
 
 def main() -> int:
@@ -135,22 +139,15 @@ def main() -> int:
             print(f"  {rel_path(path, scope.base)} size={stat.st_size} mtime={int(stat.st_mtime)}")
         print("  note: multiple maps found; main agent must choose one explicitly before byte claims")
 
-    for section, patterns in PATTERNS.items():
+    sections, triggers = scan_preflight(scope.files, scope.base)
+    for section, hits in sections.items():
         print(f"\n[{section}]")
-        hits = collect_pattern_hits(
-            scope.files,
-            scope.base,
-            patterns,
-            limit=20,
-            excluded_exts=BINARY_ARTIFACT_EXTS,
-        )
         if not hits:
             print("  none")
             continue
         for hit in hits:
             print(f"  {hit}")
 
-    triggers = _detect_auto_triggers(scope.files)
     print("\n[auto_triggers]")
     if not triggers:
         print("  none")

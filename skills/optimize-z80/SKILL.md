@@ -6,27 +6,22 @@ disable-model-invocation: true
 
 # Optimize Z80
 
-Read `references/hard-contract.md` before any command or promoted candidate.
-The primary project tree remains read-only during analysis.
+For `version` or `changelog`, resolve `SKILL_DIR` from the physical parent of
+`SKILL.md`, following symlinks and Windows junctions. Run the verified
+`<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog`
+with the requested `--limit N` or `--all`. Report its output and stop before
+loading workflow or inspecting a project.
 
 ## Workflow Core
 
-Apply the sibling `$workflow` skill at `../workflow/SKILL.md` as the execution
-control plane. Workflow owns effort, agent topology, dispatch, repair,
-verification, and integration; this skill owns optimization modes, policy and
-evidence gates, domain lanes, ranking, and mutation limits. A workflow route
-never widens those limits. If the sibling skill is unavailable, report the
-exact limitation and continue directly without claiming delegated execution.
+For analysis, apply `$workflow` at `../workflow/SKILL.md`. A workflow route never
+widens the read-only or experiment permissions. If the sibling skill is
+unavailable, report the limitation and work directly.
 
-## Runtime Portability
-
-- Use the Python 3 interpreter exposed by the host or explicitly provided by
-  the user; never assume a platform-specific path.
-- Resolve canonical `SKILL_DIR`, bundled scripts, and the shared worktree runner
-  exactly as required by `references/hard-contract.md`; invoke only verified
-  absolute paths.
-- `"$SKILL_DIR/scripts/preflight.py"` is the sole preflight entry point. Do not
-  infer a preflight Markdown reference.
+Read `references/hard-contract.md` before any analysis command or promotion.
+It owns canonical paths, disposable worktrees, cleanup and contamination checks.
+Use the host or user-specified Python 3 interpreter and verified absolute paths.
+`"$SKILL_DIR/scripts/preflight.py"` is the sole preflight entry point.
 
 ## Modes
 
@@ -37,14 +32,8 @@ exact limitation and continue directly without claiming delegated execution.
 - **Experiment**: requires explicit user approval; apply and measure one
   candidate in a disposable worktree, then remove it unless the user explicitly
   asks to retain it.
-- **Version / Changelog** (`version`, `changelog`): run `<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog` (supports `--limit N` / `--all`), report its output, and stop.
 
-Worktree setup, command routing, cleanup, and primary-tree contamination checks
-are owned by `references/hard-contract.md`.
-
-This skill ranks cross-metric optimization strategy. Use `shrink-z80` for an
-exhaustive size-only harvest and `audit-z80` for correctness auditing; neither
-skill's private references are normative dependencies here.
+Use `shrink-z80` when bytes are the sole metric and `audit-z80` for correctness.
 
 ## Domain Demand
 
@@ -64,56 +53,43 @@ evidence or policy gates. A normal triage stops when new lanes cannot change
 the ranking; an explicit exhaustive request covers all applicable lanes or
 reports the limitation.
 
-## Progressive Load
+## Evidence and references
 
-1. Always: `references/hard-contract.md`, then
-   `references/project-policy.md` only when a policy file exists or constraints
-   must be inferred.
-2. Core decision: the matching section of
-   `references/optimization-paths.md`.
-3. Domain lanes: `references/multiagent-roles.md` only when more than one
-   independent lane is useful; pass selected briefs to `$workflow`.
-4. Commands/measurement: `references/terminal-blockers.md` and
-   `references/measurement.md` only when executing or measuring.
-5. Technique references only for observed zones (follow `recommended_references`
-   emitted by `preflight.py` alongside observed bottlenecks):
-   `references/profiles-and-zones.md`, then the relevant one of
-   `references/z80-techniques.md`, `references/z80n-next.md` (when `preflight.py`
-   detects target `next`/`+zxn`/`z80n`; it links
-   `references/next-dma-copper-sprites.md` for DMA, Copper and sprite zones),
-   `references/c-to-asm.md`,
-   `references/z88dk-sdcc-abi.md`, `references/modern-spectrum-io.md`,
-   `references/zx-spectrum-hardware.md`, or
-   `references/zx-spectrum-models.md`.
-6. Finalist risk only: `references/risk-matrix.md`,
-   `references/z80-proof-obligations.md`, and `references/traps.md`.
-7. Toolchain experiments only: `references/toolchain.md`.
-8. `references/external-research.md` only when its trigger gate fires.
-9. `references/usage-examples.md` only when the user requests examples.
-10. Automatic stall escalation & plain-language opt-in: if `SAFE` candidates
-    do not resolve the user's bottleneck, automatically escalate read-only to
-    relevant deeper references (such as `references/demoscene-math.md`,
-    `references/generated-rendering.md`, `references/z80-techniques.md`
-    `MEDIUM`/`DANGEROUS` lanes) without waiting for the user to name expert
-    techniques; present any risk-tagged candidate (`undocumented`, `smc`,
-    `sp_abuse`, `interrupt_windows`, `rom_dependency`) in plain language
-    (gain, trade-off/risk, required verification) for explicit opt-in.
+1. Run preflight once for the current inputs. Inspect target, policy, dirty
+   state, toolchain, build recipe, source mix and artifact freshness. Read
+   `references/project-policy.md` when a policy exists or constraints need inference.
+   Verify target hints against the active recipe before ranking. A declared
+   target takes precedence, especially in multi-target trees.
+2. Identify the dominant bottleneck in a compact zone map. Read the matching
+   sections of `references/optimization-paths.md` and `references/profiles-and-zones.md`.
+   Use `references/multiagent-roles.md` only for useful independent lanes.
+   Pass their briefs to `$workflow`.
+3. Treat `recommended_references` as leads. Load only material matching the
+   observed zone from the table below. Use `references/terminal-blockers.md`
+   for command constraints and `references/measurement.md` for measurement.
+4. Escalate read-only when SAFE candidates fall short. Examine relevant deeper
+   techniques without waiting for the user to name them. Explain gain, risk
+   and verification for `undocumented`, `smc`, `sp_abuse`, `interrupt_windows`
+   or `rom_dependency` candidates in plain language and require explicit opt-in.
+5. Reject forbidden lanes and wrong-target candidates before scoring. Merge
+   duplicates, rank globally and check finalists against `references/risk-matrix.md`,
+   `references/z80-proof-obligations.md` and `references/traps.md`.
 
-For hot loops/data traversal, load `references/loops-and-data.md`; for math
-hotspots, `references/arithmetic.md` or `references/demoscene-math.md`. For
-generated tables/geometry rendering or simulation/collision bottlenecks, load
-`references/generated-rendering.md` or `references/simulation-and-collision.md`.
-Use `references/technique-coverage.md` only for catalogue audits or gaps in the
-normal route, then load the matching entry. These references expand candidate
-discovery, not execution permissions or the evidence required for promotion.
+| Signal | Reference |
+| --- | --- |
+| General Z80 or deeper instruction choices | `references/z80-techniques.md` |
+| Next, `+zxn` or Z80N | `references/z80n-next.md` and, for DMA, Copper or sprites, `references/next-dma-copper-sprites.md` |
+| Spectrum model, hardware or modern I/O | `references/zx-spectrum-models.md`, `references/zx-spectrum-hardware.md` or `references/modern-spectrum-io.md` |
+| C lowering or ABI | `references/c-to-asm.md` or `references/z88dk-sdcc-abi.md` |
+| Loops, traversal or math | `references/loops-and-data.md`, `references/arithmetic.md` or `references/demoscene-math.md` |
+| Rendering or collision | `references/generated-rendering.md` or `references/simulation-and-collision.md` |
+| Decoding, audio buffers or sync data | `references/asset-representation.md`, `references/audio-and-frame-queues.md` or `references/timeline-assets.md` |
+| Toolchain experiment | `references/toolchain.md` |
+| Research trigger, catalogue gap or requested examples | `references/external-research.md`, `references/technique-coverage.md` or `references/usage-examples.md`, respectively |
 
-For observed asset/decode, audio/buffering or sync-data costs, load only the
-matching `references/asset-representation.md`,
-`references/audio-and-frame-queues.md` or `references/timeline-assets.md`.
+## Helpers
 
-Bundled helpers are evidence-selective: start with
-`"$SKILL_DIR/scripts/preflight.py"`; use the corresponding resolved paths for
-`pattern_scan.py`, `asm_callgraph.py`, `map_hotspots.py`,
+Use the resolved paths for `pattern_scan.py`, `asm_callgraph.py`, `map_hotspots.py`,
 `contention_audit.py`, `tstate_estimate.py`, `bincompare.py`, and
 `score_candidates.py` only for the matching signal. Scanner and static
 timing/map estimates are candidate evidence, never `PROVEN` by themselves.
@@ -128,23 +104,6 @@ weights from `priority`. On Python 3.9–3.10, run only policy-free paths or pas
 explicitly verified `--target` and `--forbidden` overrides, enforce any
 remaining constraints before scoring, and report that the TOML policy was not
 parsed.
-
-## Workflow
-
-1. Preflight target, policy, dirty state, toolchain, source mix, build recipe,
-   artifacts, freshness, and dominant pressure.
-2. Choose triage or measurement; do not claim measured deltas from stale
-   artifacts.
-3. Build a compact zone map and identify the actual bottleneck.
-4. Select only useful analysis lanes from `references/multiagent-roles.md` and
-   pass their briefs to `$workflow`.
-5. Generate candidates with current anchors.
-6. Apply policy/target vetoes before scoring.
-7. Merge duplicates and rank globally for the active bottleneck.
-8. Risk-audit the finalists.
-9. Recommend at most three next experiments; measure one only with the required
-   approval.
-10. Clean the disposable worktree and verify the primary tree stayed unchanged.
 
 ## Candidate Contract
 
@@ -171,8 +130,8 @@ current local evidence or a reproducible measurement.
 
 ## Hard Rules
 
-- Reject forbidden lanes and wrong-target candidates; do not merely demote them.
-- Optimize the dominant wait or pressure, not the most interesting assembly.
+- Measure at most one candidate with the required approval. Clean the disposable
+  worktree and verify that the primary tree stayed unchanged.
 - Multi-target candidates pass only when every declared target meets its own
   limits from a fresh artifact built from the same frozen source revision and
   configuration baseline.

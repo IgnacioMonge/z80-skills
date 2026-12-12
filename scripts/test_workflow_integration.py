@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 import ast
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import re
+import runpy
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -507,6 +513,38 @@ class WorkflowIntegrationTest(unittest.TestCase):
                 }
                 self.assertIn("from scan_common import", text, path)
                 self.assertFalse(local_defs & forbidden, (path, local_defs & forbidden))
+
+    def test_preflight_reads_each_text_once_inside_explicit_worktree(self) -> None:
+        common = ROOT / "skills/shrink-z80/scripts"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / ".worktrees" / "demo"
+            (root / "vendor").mkdir(parents=True)
+            (root / "vendor/ignored.asm").write_text("ei\n")
+            (root / "game.tap").write_bytes(b"nextreg")
+            (root / "notes.txt").write_text("di\n")
+            (root / "main.asm").write_text("di\n" * 10 + "; nextreg\n")
+            (root / "Makefile").write_text("zcc -compiler=sdcc\n" * 25 + "PACK = zx0\n")
+            for skill in ("audit-z80", "shrink-z80"):
+                script = ROOT / "skills" / skill / "scripts/preflight_scan.py"
+                output = io.StringIO()
+                with self.subTest(skill=skill), patch.object(sys, "path", [str(common), *sys.path]):
+                    main = runpy.run_path(str(script))["main"]
+                    with patch.object(sys, "argv", [str(script), str(root)]), redirect_stdout(output), \
+                            patch.object(Path, "read_text", autospec=True, side_effect=Path.read_text) as reads:
+                        self.assertEqual(main(), 0)
+                    self.assertCountEqual(
+                        [call.args[0].name for call in reads.call_args_list],
+                        ["main.asm", "Makefile", "notes.txt"],
+                    )
+                    text = output.getvalue()
+                    if skill == "audit-z80":
+                        self.assertEqual(text.count("Makefile:"), 24)
+                        self.assertEqual(text.count("main.asm:"), 8)
+                        self.assertNotIn("notes.txt:", text)
+                    else:
+                        self.assertEqual(text.count("Makefile:"), 21)
+                        self.assertIn("compression_pipeline:", text)
+                        self.assertNotIn("z80n_next_surface:", text)
 
     def test_domain_lane_files_do_not_duplicate_the_router(self) -> None:
         for relative in LANE_FILES:

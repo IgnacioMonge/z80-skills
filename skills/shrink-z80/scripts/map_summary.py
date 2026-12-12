@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from scan_common import compute_stack_gap, fmt_hex, is_excluded, load_symbol_table
+from scan_common import compute_stack_gap, fmt_hex, load_symbol_table, walk_files
 
 IMPORTANT = [
     "__CODE_head",
@@ -57,7 +57,7 @@ ZONE_PAGED_SLOT = (0xC000, 0x10000, "paged_slot_or_high_ram")
 def map_candidates(path: Path) -> list[Path]:
     if path.is_file():
         return [path] if path.suffix.lower() == ".map" else []
-    return sorted(p for p in path.rglob("*.map") if not is_excluded(p))
+    return sorted(p for p in walk_files(path) if p.suffix.lower() == ".map")
 
 
 def section_tail(symbols: dict[str, int], name: str) -> int | None:

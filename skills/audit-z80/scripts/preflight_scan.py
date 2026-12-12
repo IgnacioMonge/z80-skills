@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from scan_common import (  # noqa: E402
     LISTING_EXTS,
     TEXT_EXTS,
     collect_pattern_hits,
+    read_text_lines,
     rel_path,
     resolve_scope,
 )
@@ -116,7 +118,6 @@ def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     scope = resolve_scope(root, TEXT_EXTS)
     files = scope.files
-    code_files = [path for path in files if path.suffix.lower() in CODE_EXTS]
     recognized = recognized_dirs(root) if root.is_dir() else []
     print(f"root: {root}")
     print(f"dirs_scanned: {rel_path(root, scope.base)}")
@@ -129,11 +130,24 @@ def main() -> int:
         for path in matches[:5]:
             print(f"  - {rel_path(path, scope.base)}")
 
-    for section, patterns in PATTERNS.items():
+    pending = {key: re.compile("|".join(patterns), re.I) for key, patterns in PATTERNS.items()}
+    sections = {key: [] for key in PATTERNS}
+    for path in files:
+        if not pending:
+            break
+        lines, skipped = read_text_lines(path)
+        if skipped:
+            continue
+        for key in list(pending):
+            if key in {"interrupts", "inline_asm"} and path.suffix.lower() not in CODE_EXTS:
+                continue
+            limit = 24 if key == "toolchain" else 8
+            collect_pattern_hits(path, scope.base, lines, pending[key], sections[key], limit)
+            if len(sections[key]) >= limit:
+                del pending[key]
+
+    for section, hits in sections.items():
         print(f"\n[{section}]")
-        target_files = code_files if section in {"interrupts", "inline_asm"} else files
-        limit = 24 if section == "toolchain" else 8
-        hits = collect_pattern_hits(target_files, scope.base, patterns, limit=limit)
         if not hits:
             print("  none")
             continue

@@ -6,17 +6,8 @@ disable-model-invocation: true
 
 # Shrink Z80
 
-Use this file as a lean dispatcher. Measure before proposing savings and load
-only references selected by current evidence.
-
-## Workflow Core
-
-Apply the sibling `$workflow` skill at `../workflow/SKILL.md` as the execution
-control plane. Workflow owns effort, agent topology, dispatch, repair,
-verification, and integration; this skill owns size modes, byte evidence,
-domain lanes, accounting, ranking, and its read-only contract. A workflow route
-never widens that contract. If the sibling skill is unavailable, report the
-exact limitation and continue directly without claiming delegated execution.
+Handle `help`, `version` and `changelog` here before loading workflow or
+inspecting the target project. Analysis is read-only.
 
 ## Runtime Portability
 
@@ -33,38 +24,38 @@ exact limitation and continue directly without claiming delegated execution.
 - `help`: summarize modes from this file and stop.
 - `version` / `changelog`: run `<python> "$SKILL_DIR/../../scripts/bundle_info.py" --version` or `--changelog` (supports `--limit N` / `--all`), report its output, and stop.
 - `preflight`: profile artifacts and pressure targets, then stop.
-- `scan` (default): the winner pass in `references/high-impact.md`. Each
-  kept candidate saves at least the materiality threshold: the user's figure,
-  else 30 B net on the pressure target. Smaller ones go in one tail line.
-  Automatic 3-level discovery (never require non-ASM users to name expert modes):
-  1. **Preflight-triggered**: inspect any `[auto_triggers]` surfaced by
-     `preflight_scan.py` (z88dk CRT/clib pragmas, SDCC ABI/frame levers, Z80N
-     Next surface, compression/compressibility). Skip global scans for a local,
-     source-only single-routine pass.
-  2. **Stall escalation**: run SAFE lanes first; if they already satisfy the
-     user's goal, stop. If SAFE lanes fall short or yield nothing above the
-     threshold, automatically escalate (read-only) to
-     `references/size-playbook-extended.md`, `references/size-blackbook.md`,
-     and `references/asm-micro.md`.
-  3. **Plain-language opt-in**: never apply `AGGRESSIVE`, `DANGEROUS`,
-     `EXPERIMENTAL`, or `undocumented` ideas without explaining gain,
-     trade-off/risk, and required verification in plain language first.
-- Focused: `deadcode`, `dedup`, `micro`, `data`, `compress`, `refactor`,
-  `arch`, `libpull`, `blackbelt`, `reserve` (usable directly on request, or
-  reached automatically on `[auto_triggers]` / SAFE stall).
-- `diverge`: force a broad candidate search but retain normal proof gates.
-- `agent`: only on an explicit request to apply savings or to run
-  shrink-agent (`tools/shrink-agent/shrink_agent.py`). Because shrink-agent
-  makes one local edit per routine (micro savings), run `winner_census.py`
-  first. If any winner family reaches the threshold, report those winners and
-  their bytes, note that the agent yields tens of bytes per routine, and ask
-  whether to apply the structural winners or launch the agent; launch only
-  after the user chooses the agent or when the census is empty. Follow the
-  `agent` setup, `--dry-run` gate, and execution runbook in
-  `references/dispatcher.md`.
+- `scan` (default) ranks net savings on the pressure target. For a linked
+  scan use the user's per-candidate threshold or 30 B net. A total goal may
+  require several smaller wins. Group below-threshold leads in one tail line.
+- Focused modes include `deadcode`, `dedup`, `micro`, `data`, `compress`,
+  `refactor`, `arch`, `libpull`, `blackbelt` and `reserve`.
+- `diverge` requests broad coverage with the same proof gates.
+- `agent` invokes `tools/shrink-agent/shrink_agent.py` only on an explicit
+  request to apply savings or run the agent. Follow the census, decision and
+  dry-run gates in `references/dispatcher.md` before launch.
 
-For every real pass, read `references/hard-contract.md` and
-`references/dispatcher.md`.
+## Workflow Core
+
+For project work, apply `$workflow` at `../workflow/SKILL.md`. A workflow route never
+widens the read-only contract. If the sibling skill is unavailable, report the
+limitation and work directly. Read `references/hard-contract.md` first.
+
+1. Establish the pressure target (storage, CODE/DATA, resident RAM, BSS/stack
+   gap, bank/overlay ceiling or reserve) and the evidence required.
+2. For `scan` or `micro` on one known routine with source-only claims, inspect
+   that boundary and the matching section of `references/asm-micro.md` or
+   `references/c-patterns.md`. Apply `references/z80-byte-evidence.md`. Skip
+   global inventory, freshness, census and project reporting references.
+   Honor any explicit minimum. Return the local estimate, preserved contracts,
+   risks and the check needed. Label unverified linked effects `REQUIERE BUILD`
+   and stop.
+3. Otherwise follow `references/dispatcher.md` for the selected mode. Use
+   `references/preflight.md` for a requested or missing baseline. Stop after
+   the profile in `preflight` mode. For linked scans the main agent runs the
+   census once per target, then follows `references/high-impact.md` and
+   any `[auto_triggers]`. Only the main agent can confirm net savings.
+4. Load `references/agent-orchestration.md` only for independent winner
+   families that add value. Pass their briefs to `$workflow`.
 
 ## Domain Demand
 
@@ -86,54 +77,16 @@ materially change the result. An explicitly broad, exhaustive, or `diverge`
 pass must cover every applicable high-yield lane, or state that the pass is
 incomplete.
 
-## First Actions
+## Discovery and reporting
 
-1. Identify the exact pressure target: storage, linked CODE/DATA, resident
-   memory, BSS/stack gap, bank/overlay ceiling, or a per-target reserve.
-2. A local, source-only pass (one routine, known source, no linked claims)
-   needs no census, inventory or artifact check. Otherwise gate artifacts with
-   `artifact_freshness.py` unless an equivalent gate remains valid under
-   workflow verification rules. Stale maps make the census triage only.
-3. Run the census once per linked target, passing every overlay or bank
-   binary linked against that map:
-   `<python> "$SKILL_DIR/scripts/winner_census.py" --map <map> --bin <CODE.bin>
-   --origin <load address> --overlay <NAME>=<binary> ...`
-   It ranks `[overlay_only]`, `[unreferenced]`, `[abi_cleanup]` and
-   `[frame_idioms]` above the threshold, plus `[mass]` for where large code
-   sits. `<python>` is the host interpreter described above.
-4. Work the winner families in `references/high-impact.md` in census order,
-   plus any `[auto_triggers]` surfaced by `preflight_scan.py`. Run
-   `libpull_scan.py`, `deadcode_scan.py`, or `preflight_scan.py` when the
-   census, target scope, or stall escalation points at that category. If SAFE
-   lanes fall short of the user's goal, escalate read-only to
-   `size-playbook-extended.md`, `size-blackbook.md`, and `asm-micro.md` and
-   present trade-offs in plain language.
-5. Read `references/agent-orchestration.md` only when independent winner
-   families add value, then pass selected briefs to `$workflow`.
-6. Read `references/external-research.md` only when a research trigger in
-   `references/dispatcher.md` fires.
-7. Treat script, subagent, and web output as candidates. Only the main agent
-   may confirm net savings.
+Start with SAFE wins in the requested scope. Stop when they meet the goal and
+coverage. If they fall short or none reach the threshold, automatically inspect
+relevant sections of `references/size-playbook-extended.md`,
+`references/size-blackbook.md` and `references/asm-micro.md` read-only.
+Use `references/external-research.md` only on a dispatcher research trigger.
 
-## Reference Map
-
-- Evidence, worktrees, multi-target gate: `references/hard-contract.md`
-- Mode and script routing: `references/dispatcher.md`
-- Preflight profile and baseline block: `references/preflight.md`
-- Domain lanes for delegated analysis: `references/agent-orchestration.md`
-- Winner families and materiality: `references/high-impact.md`
-- C codegen/libpull and ASM micro patterns: `references/c-patterns.md`,
-  `references/asm-micro.md`
-- Rare/high-risk static techniques: `references/size-blackbook.md`,
-  `references/size-playbook-extended.md`
-- Dynamic forum/blog/repository discovery:
-  `references/external-research.md`
-- Byte and report rules: `references/z80-byte-evidence.md`,
-  `references/reporting.md`
-- Guardrails: `references/blind-spots.md`
-- Unattended applying loop (`agent` mode): `../../tools/shrink-agent/README.md`.
-  It edits a disposable worktree and commits to its own branch; this skill's
-  read-only contract still governs analysis passes.
+Explain gain, risk and verification in plain language. Require explicit opt-in
+before applying any AGGRESSIVE, DANGEROUS, EXPERIMENTAL or undocumented idea.
 
 ## Core Rules
 
@@ -146,4 +99,4 @@ incomplete.
 - Exact artifact claims require the freshness gate; stale or unbound artifacts
   remain `REQUIERE BUILD`.
 - Compression claims use net storage and separate peak-RAM accounting.
-- If only micro wins survive, state which higher-yield categories were checked.
+- When only micro wins survive a broad scan, state which larger wins were checked.

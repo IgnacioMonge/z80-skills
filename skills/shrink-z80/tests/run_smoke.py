@@ -82,6 +82,15 @@ def main() -> int:
         (root / "fallthrough.asm").write_text("start:\n  call first\n  call second\n  ret\nfirst:\n  ret\nsecond:\n  ret\n", encoding="ascii")
         (root / "dead_comments.asm").write_text("start:\n  ret\nunused:\n  ret\n; call unused\n", encoding="ascii")
         (root / "dead_comments.c").write_text("static void unused(void){}\nint main(void){return 0;}\n// unused();\n#if 0\nunused();\n#endif\n", encoding="ascii")
+        nested = root / ".worktrees" / "app"
+        (nested / "vendor").mkdir(parents=True)
+        (nested / "vendor" / "extra.map").write_text("unused = $0000 ;\n", encoding="ascii")
+        (nested / "app.map").write_text("__mulint = $8000 ; addr, public\n", encoding="ascii")
+        out = run(str(SKILL / "scripts" / "libpull_scan.py"), str(nested))
+        assert "__mulint" in out and "extra.map" not in out
+        out = run(str(SKILL / "scripts" / "map_summary.py"), str(nested))
+        assert "app.map" in out and "extra.map" not in out
+
         (root / "alias_only").mkdir()
         (root / "alias_only" / "mixed.c").write_text("void foo(void){}\nint main(void){return 0;}\n", encoding="ascii")
         (root / "alias_only" / "mixed.asm").write_text("start:\n  call _foo\n  ret\n", encoding="ascii")

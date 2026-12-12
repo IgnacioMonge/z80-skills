@@ -80,6 +80,32 @@ class FreshnessTests(unittest.TestCase):
         self.write("library/detail.h", "#define VALUE 2\n", 20)
         self.assertIn("detail.h", self.check("app"))
 
+    def test_output_directory_above_project_is_not_part_of_the_build(self):
+        self.write("tmp/project/Makefile", "all:\\n")
+        self.write("tmp/project/main.asm", "ret\\n", 20)
+        self.write("tmp/project/build/out.map", "__CODE_head = $8000 ;\\n", 10)
+        out = self.check("tmp/project")
+        self.assertIn("STALE build/out.map", out)
+        self.assertIn("caused_by=main.asm", out)
+
+    def test_direct_output_scope_does_not_turn_generated_asm_into_source(self):
+        self.write("app/build/main.asm", "ret\\n")
+        self.assertIn("NO_SOURCES", self.check("app/build"))
+
+    def test_explicit_generated_asm_input_tracks_transitive_dependencies(self):
+        for suffix in ("inc", "asm"):
+            with self.subTest(suffix=suffix):
+                self.write("app/main.asm", f'include "../library/build/generated.{suffix}"\n')
+                self.write(f"library/build/generated.{suffix}", 'incbin "payload.bin"\n')
+                self.write("library/build/payload.bin", "PAYLOAD", 20)
+                out = self.check("app")
+                self.assertIn("STALE build/out.map", out)
+                self.assertIn("payload.bin", out)
+                self.write("library/build/payload.bin", "PAYLOAD")
+                self.assertIn("verdict: FRESH", self.check("app", expected=0))
+                (self.root / "library/build/payload.bin").unlink()
+                self.assertIn("UNKNOWN", self.check("app"))
+
     def test_unowned_shared_source_is_not_assumed_unrelated(self):
         self.write("include/shared.h", "#define VALUE 2\n", 20)
         self.assertIn("shared.h", self.check())

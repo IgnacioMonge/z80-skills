@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -149,10 +151,6 @@ def conditional_call(line: str) -> tuple[str, bool] | None:
     if not match:
         return None
     return match.group(2), bool(match.group(1))
-
-
-def is_excluded(path: Path) -> bool:
-    return any(part in EXCLUDE_DIRS for part in path.parts)
 
 
 def is_host_only_path(path: Path, base: Path) -> bool:
@@ -311,30 +309,20 @@ def read_text_lines(path: Path, max_bytes: int = TEXT_FILE_SIZE_LIMIT) -> tuple[
 
 
 def collect_pattern_hits(
-    files: list[Path],
+    path: Path,
     base: Path,
-    patterns: list[str],
-    *,
+    lines: list[str],
+    pattern: re.Pattern[str],
+    hits: list[str],
     limit: int,
-    excluded_exts: set[str] | None = None,
-) -> list[str]:
-    hits: list[str] = []
-    compiled = [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
-    excluded_exts = excluded_exts or set()
-    for path in files:
-        if path.suffix.lower() in excluded_exts:
-            continue
-        lines, skipped = read_text_lines(path)
-        if skipped:
-            continue
-        for lineno, line in enumerate(lines, start=1):
-            if len(line) > 300:
-                continue
-            if any(regex.search(line) for regex in compiled):
-                hits.append(f"{rel_path(path, base)}:{lineno}: {line.strip()}")
-                if len(hits) >= limit:
-                    return hits
-    return hits
+) -> None:
+    if len(hits) >= limit:
+        return
+    for lineno, line in enumerate(lines, start=1):
+        if len(line) <= 300 and pattern.search(line):
+            hits.append(f"{rel_path(path, base)}:{lineno}: {line.strip()}")
+            if len(hits) >= limit:
+                break
 
 
 def parse_address(
@@ -455,16 +443,15 @@ def parse_byte_payload(payload: str) -> list[int]:
     return values
 
 
-def _walk_files(base: Path, exts: set[str]) -> list[Path]:
-    out: list[Path] = []
-    if not base.exists():
-        return out
-    for path in base.rglob("*"):
-        if not path.is_file() or is_excluded(path):
-            continue
-        if path.suffix.lower() in exts or path.name in TOP_LEVEL_FILES:
-            out.append(path)
-    return out
+def walk_files(base: Path, excluded=EXCLUDE_DIRS) -> Iterator[Path]:
+    """Prune below the requested root, even when it lives in .worktrees."""
+    for folder, dirs, names in os.walk(base):
+        dirs[:] = [name for name in dirs if name not in excluded]
+        parent = Path(folder)
+        for name in names:
+            path = parent / name
+            if name not in excluded and path.is_file():
+                yield path
 
 
 def resolve_scope(target: str | Path, exts: set[str]) -> Scope:
@@ -474,7 +461,7 @@ def resolve_scope(target: str | Path, exts: set[str]) -> Scope:
         return Scope(target=target, base=target.parent, kind="file", scan_roots=[target], files=files)
     if not target.exists():
         return Scope(target=target, base=target, kind="missing", scan_roots=[], files=[])
-    files = _walk_files(target, exts)
+    files = [p for p in walk_files(target) if p.suffix.lower() in exts or p.name in TOP_LEVEL_FILES]
     scan_roots = [target]
     for name in SCAN_DIRS:
         path = target / name
