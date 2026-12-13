@@ -18,8 +18,8 @@ routine par routine et ne conserve que ceux validés par chaque contrôle.
    (`size_symbol - origin` depuis la carte, ou taille de fichier pour overlays/banques).
 3. Classe les routines modifiables par taille depuis la carte de la première
    cible (`code_compiler` et `code_user`, plus les `.map` d'overlays si configurés).
-4. Pour `--iterations` routines au maximum (`5` par défaut ; arrêt avant
-   d'atteindre `--max-usd`, `2` par défaut) :
+4. Pour `--iterations` routines au maximum (`5` par défaut ; vérifie
+   `--max-usd`, `2` par défaut, avant chaque requête de génération) :
    - Le modèle proposeur configuré (`proposer_model`, Anthropic ou compatible
      OpenAI) reçoit la source, le désassemblage (`z88dk-dis` si `binary` est
      fourni), les règles du projet et les notes `shrink-z80` / `optimize-z80`,
@@ -39,6 +39,23 @@ routine par routine et ne conserve que ceux validés par chaque contrôle.
 La revue par modèle est un filtre heuristique, non une preuve formelle. Un
 commit isolé par routine permet d'isoler ou d'annuler facilement toute
 régression matérielle.
+
+Les éditions résolvent leur destination réelle avant d'écrire. Les liens qui
+sortent du worktree, les alias vers des fichiers non modifiables et les fichiers
+à plusieurs liens physiques sont refusés sans appliquer le lot.
+
+Le budget utilise les prix configurés. Avant chaque proposition, revue,
+réparation ou relance, il réserve l'estimation d'entrée plus 10 % et 1024 tokens
+de marge au tarif d'entrée applicable le plus élevé, ainsi que le coût maximal
+de sortie. Les requêtes Anthropic utilisent le décompte de tokens du
+fournisseur ; les requêtes compatibles OpenAI utilisent la taille UTF-8 de la
+requête sérialisée comme borne supérieure. Si le budget restant ne couvre pas la
+réservation, l'exécution s'arrête et abandonne le candidat en cours. Les
+requêtes de génération ne sont jamais relancées automatiquement ; une réponse
+incertaine de l'API arrête l'exécution. Décomptes et prix sont des estimations :
+ce n'est pas un plafond de facturation imposé par le fournisseur. Tenez les prix
+à jour et utilisez les contrôles de dépense du fournisseur si une limite stricte
+est requise. Voir [token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting).
 
 ## Configuration
 

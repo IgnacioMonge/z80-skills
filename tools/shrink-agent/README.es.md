@@ -20,8 +20,8 @@ puertas configuradas.
 3. Ordena las rutinas editables por tamaño desde el mapa del primer objetivo
    (`code_compiler` y `code_user`, más archivos `.map` de overlays si se
    configuran).
-4. Hasta `--iterations` rutinas (por defecto `5`; se detiene antes de superar
-   `--max-usd`, por defecto `2`):
+4. Hasta `--iterations` rutinas (por defecto `5`; comprueba `--max-usd`, por
+   defecto `2`, antes de cada petición de generación):
    - El modelo proponente (`proposer_model`, Anthropic o compatible con OpenAI)
      recibe la fuente de la rutina, su desensamblado (`z88dk-dis` si se
      configura `binary`), las reglas del proyecto y la guía de `shrink-z80` /
@@ -39,6 +39,24 @@ puertas configuradas.
 
 La revisión por modelo es un filtro heurístico, no una demostración formal. Un
 commit por rutina facilita revertir o hacer bisect ante fallos en hardware.
+
+Las ediciones resuelven su destino real antes de escribir. Se rechazan, sin
+aplicar el lote, los enlaces que salen del worktree, los alias a archivos no
+editables y los archivos con varios enlaces duros.
+
+El presupuesto usa los precios configurados. Antes de cada propuesta, revisión,
+reparación o recordatorio reserva la estimación de entrada más un 10 % y 1024
+tokens de margen a la tarifa de entrada más alta aplicable, y el coste máximo de
+salida. Las peticiones a Anthropic usan el recuento de tokens del proveedor; las
+compatibles con OpenAI usan como cota superior el tamaño UTF-8 de la petición
+serializada. Si el presupuesto restante no cubre la reserva, la ejecución se
+detiene y descarta el candidato pendiente. Las peticiones de generación no se
+reintentan automáticamente; una respuesta incierta de la API detiene la
+ejecución. Los recuentos de tokens y los precios configurados son estimaciones,
+así que no es un límite de facturación aplicado por el proveedor. Mantén los
+precios al día y usa los controles de gasto del proveedor si necesitas un límite
+estricto. Consulta
+[token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting).
 
 ## Configuración
 

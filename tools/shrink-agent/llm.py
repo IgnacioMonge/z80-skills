@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +23,10 @@ DEFAULT_PRICES: dict[str, tuple[float, float, float, float]] = {
 
 class ApiFatal(RuntimeError):
     """An API error that must stop the run (auth, credit, invalid model)."""
+
+
+class BudgetExhausted(RuntimeError):
+    """The remaining budget cannot cover another request; stop without retrying."""
 
 
 def load_env(env_path: Path) -> dict[str, str]:
@@ -65,6 +70,38 @@ def usage_cost(model: str, usage: Any, prices: dict[str, tuple[float, float, flo
     ) / 1_000_000
 
 
+def check_prices(model: str, rates: tuple) -> None:
+    if len(rates) != 4 or any(not isinstance(p, (int, float)) or not math.isfinite(p) or p < 0 for p in rates):
+        raise ApiFatal(f"invalid prices for model {model!r}")
+
+
+def check_budget_open(spent: float, max_usd: float | None) -> None:
+    if max_usd is not None and spent >= max_usd:
+        raise BudgetExhausted("budget reached")
+
+
+def reserve_budget(
+    spent: float, max_usd: float | None, model: str, input_tokens: int, max_tokens: int, input_rate: float, output_rate: float
+) -> None:
+    """Refuse a request whose worst-case cost would exceed the remaining budget.
+
+    The input bound adds 10% plus 1024 tokens of headroom and is charged at the
+    dearest applicable input rate; the whole possible output is reserved too.
+    """
+    if max_usd is None:
+        return
+    check_budget_open(spent, max_usd)
+    input_bound = math.ceil(input_tokens * 1.1) + 1024
+    reserve = (input_bound * input_rate + max_tokens * output_rate) / 1_000_000
+    if spent + reserve > max_usd:
+        raise BudgetExhausted(f"remaining ${max_usd - spent:.4f} cannot reserve ${reserve:.4f} for {model}")
+
+
+def check_reported_spend(spent: float, max_usd: float | None) -> None:
+    if max_usd is not None and spent > max_usd:
+        raise ApiFatal("reported usage exceeded the budget estimate; no further requests will be made")
+
+
 @dataclass
 class ToolCall:
     data: dict
@@ -81,13 +118,22 @@ class Claude:
     offered with tool_choice auto; a reply without the tool call gets one nudge.
     """
 
-    def __init__(self, api_key: str, prices: dict[str, tuple[float, float, float, float]], workspace_id: str = ""):
+    def __init__(
+        self,
+        api_key: str,
+        prices: dict[str, tuple[float, float, float, float]],
+        workspace_id: str = "",
+        *,
+        max_usd: float | None = None,
+    ):
         import anthropic  # imported lazily so dry runs and tests need no SDK
 
         self._anthropic = anthropic
         headers = {"anthropic-workspace-id": workspace_id} if workspace_id else None
-        self.client = anthropic.Anthropic(api_key=api_key, max_retries=4, timeout=600, default_headers=headers)
+        # An uncertain response must not trigger another potentially billed request.
+        self.client = anthropic.Anthropic(api_key=api_key, max_retries=0, timeout=600, default_headers=headers)
         self.prices = prices
+        self.max_usd = max_usd
         self.spent = 0.0
         self.tokens: dict[str, dict[str, int]] = {}  # model -> usage field -> total, to reconcile with the Console
 
@@ -98,6 +144,7 @@ class Claude:
         system_blocks[-1]["cache_control"] = {"type": "ephemeral"}
         msgs, total = list(messages), 0.0
         for attempt in range(2):
+            self._check_budget(model, max_tokens, system_blocks, tool, msgs)
             resp = self._create(model, max_tokens, system_blocks, tool, msgs)
             cost = usage_cost(model, resp.usage, self.prices)
             self.spent += cost
@@ -105,6 +152,7 @@ class Claude:
             tally = self.tokens.setdefault(model, {})
             for f in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
                 tally[f] = tally.get(f, 0) + int(getattr(resp.usage, f, 0) or 0)
+            check_reported_spend(self.spent, self.max_usd)
             content = [b.model_dump(exclude_none=True) for b in resp.content]
             for block in resp.content:
                 if getattr(block, "type", "") == "tool_use" and block.name == tool["name"]:
@@ -115,6 +163,21 @@ class Claude:
                     {"role": "user", "content": f"Answer only by calling the {tool['name']} tool."},
                 ]
         raise RuntimeError(f"model returned no {tool['name']} call (stop_reason={resp.stop_reason})")
+
+    def _check_budget(self, model: str, max_tokens: int, system_blocks: list, tool: dict, messages: list[dict]) -> None:
+        rates = self.prices[model]
+        check_prices(model, rates)
+        if self.max_usd is None:
+            return
+        check_budget_open(self.spent, self.max_usd)
+        try:
+            count = self.client.messages.count_tokens(model=model, system=system_blocks, tools=[tool], messages=messages)
+        except Exception as exc:
+            raise ApiFatal("cannot count input tokens; no generation request sent") from exc
+        if not isinstance(count.input_tokens, int) or count.input_tokens < 0:
+            raise ApiFatal("invalid input token count; no generation request sent")
+        input_rate = max(rates[0], rates[2], rates[3])
+        reserve_budget(self.spent, self.max_usd, model, count.input_tokens, max_tokens, input_rate, rates[1])
 
     def _create(self, model: str, max_tokens: int, system_blocks: list, tool: dict, messages: list[dict]):
         a = self._anthropic
@@ -139,7 +202,7 @@ class Claude:
                 )
             raise ApiFatal(msg) from exc
         except a.APIError as exc:
-            raise RuntimeError(f"transient API error ({type(exc).__name__}): {exc}") from exc
+            raise ApiFatal(f"API response unavailable; cost may be unknown; stopping without retry: {type(exc).__name__}") from exc
 
 
 class OpenAICompatible:
@@ -150,10 +213,13 @@ class OpenAICompatible:
         api_key: str,
         prices: dict[str, tuple[float, float, float, float]],
         base_url: str = "https://api.openai.com/v1",
+        *,
+        max_usd: float | None = None,
     ):
         self.api_key = api_key
         self.prices = prices
         self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self.max_usd = max_usd
         self.spent = 0.0
         self.tokens: dict[str, dict[str, int]] = {}
 
@@ -227,12 +293,14 @@ class OpenAICompatible:
             body = exc.read().decode("utf-8", errors="replace")[:500]
             if exc.code in (400, 401, 403, 404):
                 raise ApiFatal(f"HTTP {exc.code}: {body}") from exc
-            raise RuntimeError(f"transient HTTP {exc.code}: {body}") from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise RuntimeError(f"transient API error ({type(exc).__name__}): {exc}") from exc
+            raise ApiFatal(f"HTTP {exc.code}; cost may be unknown; stopping without retry: {body}") from exc
+        except (OSError, ValueError) as exc:  # URLError and timeouts are OSErrors; ValueError is an unreadable body
+            raise ApiFatal(f"API response unavailable; cost may be unknown; stopping without retry: {type(exc).__name__}") from exc
 
     def call(self, model: str, system: list[str], messages: list[dict], tool: dict, max_tokens: int) -> ToolCall:
-        p_in, p_out, _p_cw, p_cr = self._price_for(model)
+        rates = self._price_for(model)
+        check_prices(model, rates)
+        p_in, p_out, _p_cw, p_cr = rates
         openai_tool = {
             "type": "function",
             "function": {
@@ -251,6 +319,10 @@ class OpenAICompatible:
                 "tools": [openai_tool],
                 "tool_choice": "auto",
             }
+            # No token-count endpoint is assumed: each token encodes at least one
+            # byte of the serialized request, so its UTF-8 size bounds the input.
+            input_bound = len(json.dumps(payload).encode("utf-8"))
+            reserve_budget(self.spent, self.max_usd, model, input_bound, max_tokens, max(p_in, p_cr), p_out)
             resp = self._post(payload)
             usage = resp.get("usage") or {}
             prompt_tok = int(usage.get("prompt_tokens", 0) or 0)
@@ -265,6 +337,7 @@ class OpenAICompatible:
             tally["input_tokens"] = tally.get("input_tokens", 0) + uncached_in
             tally["output_tokens"] = tally.get("output_tokens", 0) + comp_tok
             tally["cache_read_input_tokens"] = tally.get("cache_read_input_tokens", 0) + cached_tok
+            check_reported_spend(self.spent, self.max_usd)
 
             choice = (resp.get("choices") or [{}])[0]
             finish_reason = str(choice.get("finish_reason", ""))
@@ -308,6 +381,7 @@ def create_client(
     prices: dict[str, tuple[float, float, float, float]],
     base_url: str = "",
     api_key_env: str = "",
+    max_usd: float | None = None,
 ):
     """Instantiate an Anthropic or OpenAI-compatible client from config and dotenv map."""
     prov = (provider or "anthropic").strip().lower()
@@ -316,12 +390,12 @@ def create_client(
         key = env.get(env_name, "")
         if not key:
             raise ApiFatal(f"{env_name} missing in env file")
-        return Claude(key, prices, env.get("ANTHROPIC_WORKSPACE_ID", ""))
+        return Claude(key, prices, env.get("ANTHROPIC_WORKSPACE_ID", ""), max_usd=max_usd)
     if prov in {"openai", "openai-compatible"}:
         resolved_url = (base_url or "https://api.openai.com/v1").rstrip("/")
         env_name = api_key_env or "OPENAI_API_KEY"
         key = env.get(env_name, "")
         if not key and not is_local_base_url(resolved_url):
             raise ApiFatal(f"{env_name} missing in env file for endpoint {resolved_url}")
-        return OpenAICompatible(key, prices, resolved_url)
+        return OpenAICompatible(key, prices, resolved_url, max_usd=max_usd)
     raise ApiFatal(f"unsupported provider {provider!r}; expected 'anthropic', 'openai', or 'openai-compatible'")

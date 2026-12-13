@@ -541,6 +541,10 @@ et empreintes à `.codex-plugin/plugin.json`. Voir [l'évaluation de
 politique](evals/POLICY.md). `evals/baseline.json` conserve uniquement les
 résultats historiques.
 
+Le runner détecte automatiquement l'installation activée de `z80-skills` dans
+n'importe quelle marketplace. Si plusieurs sont activées, choisissez-en une avec
+`--plugin z80-skills@nom-de-la-marketplace`.
+
 ## Licence
 
 Ce projet est publié sous [Licence MIT](LICENSE).

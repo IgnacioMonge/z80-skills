@@ -545,6 +545,10 @@ Live runs require the installed Codex plugin version and file hashes to match
 `.codex-plugin/plugin.json`. See [policy evaluation](evals/POLICY.md) for the
 opt-in policy suite. Historical `evals/baseline.json` records past runs only.
 
+The runner automatically detects the enabled `z80-skills` installation in any
+marketplace. If several are enabled, select one with
+`--plugin z80-skills@marketplace-name`.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).

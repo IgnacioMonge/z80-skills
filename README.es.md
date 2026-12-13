@@ -545,6 +545,10 @@ Las ejecuciones reales exigen que la versión y hashes instalados coincidan con
 `.codex-plugin/plugin.json`. Consulta [evaluación de políticas](evals/POLICY.md).
 `evals/baseline.json` conserva únicamente resultados históricos.
 
+El runner detecta automáticamente la instalación habilitada de `z80-skills` en
+cualquier marketplace. Si hay varias habilitadas, elige una con
+`--plugin z80-skills@nombre-del-marketplace`.
+
 ## Licencia
 
 Este proyecto está licenciado bajo la [Licencia MIT](LICENSE).

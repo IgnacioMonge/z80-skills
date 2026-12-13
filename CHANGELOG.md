@@ -29,6 +29,17 @@
   `shrink-z80` separates local byte estimates from linked scans, passes the
   per-candidate threshold to the census and explains how to verify repeated
   code sequences.
+- `shrink-agent` reserves the worst-case cost of every proposal, review, repair
+  and nudge before sending it: Anthropic requests use the provider's input-token
+  count and OpenAI-compatible requests use the UTF-8 size of the serialized
+  request. The run stops cleanly when the remaining budget cannot cover the
+  reservation, and `--max-usd` must be finite and greater than zero.
+- `shrink-agent` no longer retries generation requests automatically. An
+  uncertain API response from either provider stops the run instead of
+  skipping to the next routine.
+- Behavior evals detect the enabled `z80-skills` installation in any
+  marketplace through the JSON plugin catalog, verify that marketplace's cached
+  copy and accept `--plugin z80-skills@marketplace` when several are enabled.
 
 ### Fixed
 
@@ -53,6 +64,10 @@
   `$0000` and report the BASIC `$FFFF` stack sentinel as unverified.
 - `optimize-z80` counts colon-separated instructions after `EX AF,AF'`
   in its static T-state estimate.
+- `shrink-agent` rejects edits whose resolved path is not editable, files with
+  several hard links, and files whose resolved path changes before writing.
+- `shrink-agent` tests compare Windows interpreter paths by file identity,
+  including equivalent 8.3 paths.
 
 ## [0.9.0] - 2026-12-04
 

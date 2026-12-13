@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -15,7 +16,7 @@ sys.path.insert(0, str(HERE))
 
 import mapfile  # noqa: E402
 import shrink_agent as sa  # noqa: E402
-from llm import ApiFatal, load_api_key, usage_cost  # noqa: E402
+from llm import ApiFatal, BudgetExhausted, Claude, load_api_key, usage_cost  # noqa: E402
 
 MAP = textwrap.dedent(
     """\
@@ -95,6 +96,60 @@ def test_apply_edits_is_atomic(tmp_path):
     cfg = _cfg(tmp_path)
     err = sa.apply_edits(cfg, tmp_path, [{"file": "src/a.c", "old": "x", "new": "y"}, {"file": "src/a.c", "old": "zz", "new": "q"}])[1]
     assert err and f.read_text() == "x\n"
+
+
+def _directory_link(link, target):
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_apply_edits_rejects_directory_link_outside_worktree_atomically(tmp_path):
+    primary, wt = tmp_path / "primary", tmp_path / "worktree"
+    primary.mkdir()
+    (wt / "src").mkdir(parents=True)
+    external = primary / "a.c"
+    external.write_text("primary\n")
+    local = wt / "src" / "local.c"
+    local.write_text("local\n")
+    link = wt / "src" / "linked"
+    _directory_link(link, primary)
+    try:
+        diff, err = sa.apply_edits(_cfg(primary, editable=["src/**/*.c"]), wt, [
+            {"file": "src/local.c", "old": "local", "new": "changed"},
+            {"file": "src/linked/a.c", "old": "primary", "new": "changed"},
+        ])
+        assert not diff and "escapes worktree" in err
+        assert external.read_text() == "primary\n" and local.read_text() == "local\n"
+    finally:
+        link.rmdir() if os.name == "nt" else link.unlink()
+
+
+def test_apply_edits_rechecks_editable_rules_after_resolving_link(tmp_path):
+    (tmp_path / "private").mkdir()
+    external = tmp_path / "private" / "a.c"
+    external.write_text("private\n")
+    link = tmp_path / "src"
+    _directory_link(link, tmp_path / "private")
+    try:
+        diff, err = sa.apply_edits(_cfg(tmp_path), tmp_path, [{"file": "src/a.c", "old": "private", "new": "changed"}])
+        assert not diff and "resolved file not editable" in err
+        assert external.read_text() == "private\n"
+    finally:
+        link.rmdir() if os.name == "nt" else link.unlink()
+
+
+def test_apply_edits_rejects_hard_link_to_primary(tmp_path):
+    (tmp_path / "wt" / "src").mkdir(parents=True)
+    primary = tmp_path / "primary.c"
+    primary.write_text("primary\n")
+    link = tmp_path / "wt" / "src" / "a.c"
+    os.link(primary, link)
+    diff, err = sa.apply_edits(_cfg(tmp_path), tmp_path / "wt", [{"file": "src/a.c", "old": "primary", "new": "changed"}])
+    assert not diff and "hard-linked" in err
+    assert primary.read_text() == "primary\n"
 
 
 def test_usage_cost_and_unknown_model():
@@ -270,6 +325,11 @@ class _Block(SimpleNamespace):
 class _FakeMessages:
     def __init__(self, replies):
         self.replies, self.calls = list(replies), []
+        self.counts = []
+
+    def count_tokens(self, **kw):
+        self.counts.append(kw)
+        return SimpleNamespace(input_tokens=1000)
 
     def create(self, **kw):
         self.calls.append(kw)
@@ -292,12 +352,216 @@ def test_claude_call_uses_auto_choice_and_nudges_once():
     c = Claude.__new__(Claude)
     c._anthropic, c.client, c.prices, c.spent = None, SimpleNamespace(messages=fake), {"m": (4.0, 20.0, 5.0, 0.2)}, 0.0
     c.tokens = {}
+    c.max_usd = None
     call = c.call("m", ["sys"], [{"role": "user", "content": "go"}], tool, 100)
     assert call.data == {"decision": "decline"} and call.tool_use_id == "tu1"
     assert all(kw["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True} for kw in fake.calls)
     assert len(call.history) == 3 and call.history[1]["role"] == "assistant"
     assert call.cost == pytest.approx(2 * (1000 * 4 + 100 * 20) / 1e6) and c.spent == pytest.approx(call.cost)
     assert c.tokens["m"]["input_tokens"] == 2000 and c.tokens["m"]["output_tokens"] == 200
+
+
+def _budget_client(fake, budget):
+    c = Claude.__new__(Claude)
+    c._anthropic, c.client = None, SimpleNamespace(messages=fake)
+    c.prices, c.spent, c.tokens, c.max_usd = {"m": (4.0, 20.0, 5.0, 0.2)}, 0.0, {}, budget
+    return c
+
+
+def _tool_reply():
+    return _reply([_Block(type="tool_use", name="submit_candidate", id="t", input={"decision": "decline"})])
+
+
+def test_budget_reserves_cache_input_and_maximum_output_before_generation():
+    fake = _FakeMessages([_tool_reply()])
+    c = _budget_client(fake, 0.012)
+    # The cache-write bound is 2124 * $5/MTok, plus 100 * $20/MTok.
+    with pytest.raises(BudgetExhausted):
+        c.call("m", ["sys"], [{"role": "user", "content": "go"}], {"name": "submit_candidate"}, 100)
+    assert not fake.calls and c.spent == 0
+    assert fake.counts[0]["tools"] == [{"name": "submit_candidate"}]
+
+
+def test_budget_rechecks_the_nudge_and_preserves_recorded_usage():
+    fake = _FakeMessages([_reply([_Block(type="text", text="no tool")]), _tool_reply()])
+    c = _budget_client(fake, 0.014)
+    with pytest.raises(BudgetExhausted):
+        c.call("m", ["sys"], [{"role": "user", "content": "go"}], {"name": "submit_candidate"}, 100)
+    assert len(fake.calls) == 1 and len(fake.counts) == 2
+    assert c.spent == pytest.approx(0.006) and c.tokens["m"]["output_tokens"] == 100
+    assert len(fake.counts[1]["messages"]) == 3
+
+
+def test_budget_allows_affordable_requests_and_blocks_review_model():
+    fake = _FakeMessages([_tool_reply()])
+    c = _budget_client(fake, 0.02)
+    c.prices["reviewer"] = (40.0, 200.0, 50.0, 2.0)
+    c.call("m", ["sys"], [{"role": "user", "content": "go"}], {"name": "submit_candidate"}, 100)
+    with pytest.raises(BudgetExhausted):
+        c.call("reviewer", ["sys"], [{"role": "user", "content": "review"}], {"name": "submit_verdict"}, 100)
+    assert len(fake.calls) == 1 and c.spent == pytest.approx(0.006)
+
+
+def test_budget_fails_closed_when_token_count_is_unavailable(monkeypatch):
+    fake = _FakeMessages([])
+    def fail(**kw):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(fake, "count_tokens", fail)
+    with pytest.raises(ApiFatal, match="no generation request sent"):
+        _budget_client(fake, 1).call("m", ["sys"], [], {"name": "submit_candidate"}, 100)
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("model,rates,message", [
+    ("unknown", None, "no price"),
+    ("nan", (float("nan"), 20.0, 5.0, 0.2), "invalid prices"),
+    ("negative", (4.0, -1.0, 5.0, 0.2), "invalid prices"),
+])
+def test_missing_or_invalid_price_is_rejected_before_generation(model, rates, message):
+    fake = _FakeMessages([])
+    c = _budget_client(fake, 1)
+    if rates is not None:
+        c.prices[model] = rates
+    with pytest.raises(ApiFatal, match=message):
+        c.call(model, ["sys"], [], {"name": "submit_candidate"}, 100)
+    assert not fake.calls and not fake.counts
+
+
+def _openai_reply():
+    return {
+        "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [{
+            "id": "c1", "type": "function",
+            "function": {"name": "submit_candidate", "arguments": '{"decision":"decline"}'},
+        }]}}],
+        "usage": {"prompt_tokens": 1000, "completion_tokens": 100},
+    }
+
+
+def _fake_urlopen(monkeypatch, replies):
+    import urllib.request
+
+    sent = []
+
+    class _Resp:
+        def __init__(self, body):
+            self.body = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def urlopen(req, timeout=600):
+        sent.append(json.loads(req.data.decode("utf-8")))
+        reply = replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return _Resp(reply)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return sent
+
+
+def test_openai_budget_reserves_serialized_request_and_maximum_output(monkeypatch):
+    from llm import OpenAICompatible
+
+    sent = _fake_urlopen(monkeypatch, [_openai_reply(), _openai_reply()])
+    client = OpenAICompatible("sk", {"gpt": (2.0, 10.0, 0.0, 0.5)}, "https://api.example.com/v1", max_usd=0.01)
+    client.call("gpt", ["sys"], [{"role": "user", "content": "go"}], {"name": "submit_candidate"}, 100)
+    assert len(sent) == 1 and client.spent == pytest.approx(0.003)
+    with pytest.raises(BudgetExhausted):  # the 4000-byte prompt alone reserves over $0.0108
+        client.call("gpt", ["sys"], [{"role": "user", "content": "x" * 4000}], {"name": "submit_candidate"}, 100)
+    assert len(sent) == 1 and client.spent == pytest.approx(0.003)
+
+
+def test_openai_local_endpoint_without_prices_is_not_blocked_by_budget(monkeypatch):
+    from llm import OpenAICompatible
+
+    sent = _fake_urlopen(monkeypatch, [_openai_reply()])
+    client = OpenAICompatible("", {}, "http://localhost:11434/v1", max_usd=0.0001)
+    assert client.call("qwen", ["sys"], [{"role": "user", "content": "x" * 4000}], {"name": "submit_candidate"}, 100).data == {"decision": "decline"}
+    assert len(sent) == 1 and client.spent == 0
+
+
+@pytest.mark.parametrize("failure", ["timeout", "http500", "unreadable"])
+def test_openai_uncertain_failure_stops_the_run(monkeypatch, failure):
+    import io
+    import urllib.error
+    from llm import OpenAICompatible
+
+    reply = {
+        "timeout": TimeoutError("read timed out"),
+        "http500": urllib.error.HTTPError("https://api.example.com/v1/chat/completions", 500, "err", {}, io.BytesIO(b"oops")),
+        "unreadable": b"<html>gateway</html>",
+    }[failure]
+    sent = _fake_urlopen(monkeypatch, [reply])
+    client = OpenAICompatible("sk", {"gpt": (2.0, 10.0, 0.0, 0.5)}, "https://api.example.com/v1", max_usd=1)
+    with pytest.raises(ApiFatal, match="cost may be unknown"):
+        client.call("gpt", ["sys"], [{"role": "user", "content": "go"}], {"name": "submit_candidate"}, 100)
+    assert len(sent) == 1
+
+
+def test_uncertain_api_failure_stops_without_automatic_retries(monkeypatch):
+    class APIError(Exception):
+        pass
+    class Rejected(APIError):
+        pass
+    options = {}
+    fake = _FakeMessages([])
+    def fail(**kw):
+        fake.calls.append(kw)
+        raise APIError("unknown response")
+    fake.create = fail
+    def client(**kw):
+        options.update(kw)
+        return SimpleNamespace(messages=fake)
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(
+        Anthropic=client, APIError=APIError, AuthenticationError=Rejected,
+        PermissionDeniedError=Rejected, NotFoundError=Rejected, BadRequestError=Rejected,
+    ))
+    c = Claude("offline", {"m": (4.0, 20.0, 5.0, 0.2)}, max_usd=1)
+    with pytest.raises(ApiFatal, match="cost may be unknown"):
+        c.call("m", ["sys"], [], {"name": "submit_candidate"}, 100)
+    assert options["max_retries"] == 0 and len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("stage", ["start", "review", "feedback"])
+def test_budget_stop_rolls_back_candidate_and_cleans_worktree(tmp_path, monkeypatch, stage):
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src/a.c").write_text(FAKE_SRC)
+    (proj / "build.py").write_text(FAKE_BUILD)
+    (proj / ".gitignore").write_text("out.map\n")
+    _git(proj, "init", "-q", "-b", "main")
+    _git(proj, "add", "-A")
+    _git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    cfg = tmp_path / "cfg.toml"
+    cfg.write_text(f'[project]\nroot = "{proj.as_posix()}"\neditable = ["src/*.c"]\n[[targets]]\nname = "t"\nbuild = "{{python}} build.py"\nmap = "out.map"\n[agent]\nmin_routine_size = 1\n')
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps({"proposals": [{"decision": "edit", "edits": [{
+        "file": "src/a.c", "old": "missing" if stage == "feedback" else "return 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12;", "new": "return 78;",
+    }]}]}))
+    def stop(*args):
+        raise BudgetExhausted("offline limit")
+    monkeypatch.setattr(sa.ScriptedAgent, stage, stop)
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    runs = tmp_path / "runs"
+    assert sa.main(["--config", str(cfg), "--mock-script", str(script), "--runs-dir", str(runs)]) == 0
+    assert (proj / "src/a.c").read_text() == FAKE_SRC
+    assert not sa.git(proj, "branch", "--list", "shrink/*")
+    assert len(sa.git(proj, "worktree", "list").splitlines()) == 1
+    assert "budget stop" in next(runs.glob("*/shrink.log")).read_text()
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "nan", "inf"])
+def test_invalid_budget_is_rejected_before_work_starts(limit):
+    with pytest.raises(SystemExit) as exc:
+        sa.main(["--config", "unused.toml", "--max-usd", limit])
+    assert exc.value.code == 2
 
 
 def test_template_config_loads():

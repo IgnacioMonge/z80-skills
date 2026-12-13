@@ -20,7 +20,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SUITES = (ROOT / "evals" / "routing.jsonl", ROOT / "evals" / "evidence.jsonl")
-PLUGIN_NAME = "z80-skills@personal"
+PLUGIN_NAME = "z80-skills"
 USAGE_FIELDS = (
     "input_tokens",
     "cached_input_tokens",
@@ -340,20 +340,38 @@ def resolve_codex_bin(command: str) -> str:
     return resolved
 
 
-def installed_version(codex_bin: str) -> str | None:
+def installed_plugin(codex_bin: str, plugin_reference: str | None = None) -> dict[str, Any] | None:
+    """Return the enabled z80-skills installation from any marketplace."""
+    if plugin_reference and not re.fullmatch(r"z80-skills@[A-Za-z0-9._-]+", plugin_reference):
+        raise ValueError("--plugin must be a z80-skills@marketplace reference")
     result = subprocess.run(
-        [codex_bin, "plugin", "list", "--marketplace", "personal", "--json"],
+        [codex_bin, "plugin", "list", "--json"],
         cwd=ROOT,
         text=True,
         capture_output=True,
         check=False,
     )
-    if result.returncode:
-        raise SystemExit(result.stderr.strip() or "codex plugin list failed")
-    for plugin in json.loads(result.stdout)["installed"]:
-        if plugin["pluginId"] == PLUGIN_NAME and plugin["enabled"]:
-            return plugin["version"]
-    return None
+    if result.returncode != 0:
+        raise ValueError(f"cannot inspect installed plugins: {result.stderr.strip() or 'codex plugin list failed'}")
+    try:
+        entries = json.loads(result.stdout)["installed"]
+        if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+            raise ValueError("installed must be a list of plugin objects")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError("cannot inspect installed plugins: invalid JSON catalog") from exc
+    matches = [
+        entry for entry in entries
+        if entry.get("name") == PLUGIN_NAME and entry.get("installed") is True and entry.get("enabled") is True
+        and (plugin_reference is None or entry.get("pluginId") == plugin_reference)
+    ]
+    if len(matches) > 1:
+        raise ValueError("multiple enabled z80-skills installations; select one with --plugin z80-skills@marketplace")
+    return matches[0] if matches else None
+
+
+def installed_version(codex_bin: str, plugin_reference: str | None = None) -> str | None:
+    plugin = installed_plugin(codex_bin, plugin_reference)
+    return plugin.get("version") if plugin else None
 
 
 def runtime_files(root: Path) -> dict[str, str]:
@@ -371,15 +389,27 @@ def runtime_files(root: Path) -> dict[str, str]:
     }
 
 
-def verify_installation(codex_bin: str, allow_version_mismatch: bool) -> dict[str, Any]:
-    version = installed_version(codex_bin)
-    if not version or Path(version).name != version or version in {".", ".."}:
-        raise SystemExit(f"cannot identify an enabled installation of {PLUGIN_NAME}")
+def _path_component(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and Path(value).name == value and value not in {".", ".."}
+
+
+def verify_installation(
+    codex_bin: str, allow_version_mismatch: bool, plugin_reference: str | None = None
+) -> dict[str, Any]:
+    try:
+        plugin = installed_plugin(codex_bin, plugin_reference)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    reference = plugin.get("pluginId") if plugin else None
+    version = plugin.get("version") if plugin else None
+    marketplace = reference.split("@", 1)[1] if isinstance(reference, str) and "@" in reference else None
+    if not _path_component(version) or not _path_component(marketplace):
+        raise SystemExit(f"cannot identify an enabled installation of {plugin_reference or PLUGIN_NAME}")
     authored = manifest_version()
     if version != authored and not allow_version_mismatch:
-        raise SystemExit(f"installed version {version!r} does not match manifest {authored!r}; reinstall")
+        raise SystemExit(f"installed {reference} version {version!r} does not match manifest {authored!r}; reinstall")
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    cache = home / "plugins" / "cache" / "personal" / "z80-skills" / version
+    cache = home / "plugins" / "cache" / marketplace / "z80-skills" / version
     if not (cache / ".codex-plugin/plugin.json").is_file():
         raise SystemExit(f"installed plugin manifest missing: {cache}")
     current, installed = runtime_files(ROOT), runtime_files(cache)
@@ -390,6 +420,7 @@ def verify_installation(codex_bin: str, allow_version_mismatch: bool) -> dict[st
         raise SystemExit("installed content differs; reinstall before evaluating:\n" + "\n".join(differences))
     digest = hashlib.sha256(json.dumps(installed, sort_keys=True).encode()).hexdigest()
     return {
+        "plugin_reference": reference,
         "version": version, "root": str(cache), "digest": digest, "file_count": len(installed),
         "installed_content_verified": not differences, "different_files": differences,
     }
@@ -534,6 +565,7 @@ def parse_args() -> argparse.Namespace:
         help="native Codex model_reasoning_effort config value",
     )
     parser.add_argument("--codex-bin", default="codex")
+    parser.add_argument("--plugin", help="z80-skills@marketplace (auto-detected when exactly one installation is enabled)")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--results-dir", type=Path, default=ROOT / "evals" / "results")
     parser.add_argument("--allow-version-mismatch", action="store_true")
@@ -551,7 +583,7 @@ def main() -> int:
     except FileNotFoundError as exc:
         raise SystemExit(str(exc)) from exc
     if args.check_installed:
-        print(json.dumps(verify_installation(codex_bin, False), indent=2))
+        print(json.dumps(verify_installation(codex_bin, False, args.plugin), indent=2))
         return 0
     suites = tuple(path.resolve() for path in args.suite) if args.suite else DEFAULT_SUITES
     cases: list[dict[str, Any]] = []
@@ -570,7 +602,7 @@ def main() -> int:
         return 0
 
     authored_version = manifest_version()
-    installation = verify_installation(codex_bin, args.allow_version_mismatch)
+    installation = verify_installation(codex_bin, args.allow_version_mismatch, args.plugin)
 
     source_before = evaluated_source_fingerprint(cases, suites)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -596,7 +628,7 @@ def main() -> int:
         != source_before["digest"]
     )
     try:
-        installation_stable = installation == verify_installation(codex_bin, args.allow_version_mismatch)
+        installation_stable = installation == verify_installation(codex_bin, args.allow_version_mismatch, args.plugin)
     except (OSError, ValueError, SystemExit) as exc:
         print(f"installation verification failed after evaluation: {exc}")
         installation_stable = False

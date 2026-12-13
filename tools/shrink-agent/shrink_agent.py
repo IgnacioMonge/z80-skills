@@ -21,6 +21,7 @@ import datetime as dt
 import difflib
 import fnmatch
 import json
+import math
 import os
 import posixpath
 import re
@@ -38,7 +39,7 @@ sys.path.insert(0, str(HERE))
 
 import mapfile  # noqa: E402
 import verify_ticks  # noqa: E402
-from llm import DEFAULT_PRICES, ApiFatal, Claude, create_client, is_local_base_url, load_api_key, load_env  # noqa: E402
+from llm import DEFAULT_PRICES, ApiFatal, BudgetExhausted, Claude, create_client, is_local_base_url, load_api_key, load_env  # noqa: E402
 
 REPO_ROOT = HERE.parent.parent
 DEFAULT_KNOWLEDGE = [
@@ -511,6 +512,7 @@ def apply_edits(cfg: Config, wt: Path, edits: list[dict]) -> tuple[str, str]:
     originals: dict[str, str] = {}
     current: dict[str, str] = {}
     newline: dict[str, str] = {}
+    paths: dict[str, Path] = {}
     for ed in edits:
         rel = str(ed.get("file", "")).replace("\\", "/")
         if not editable(cfg, rel):
@@ -520,12 +522,18 @@ def apply_edits(cfg: Config, wt: Path, edits: list[dict]) -> tuple[str, str]:
             return "", f"file escapes worktree (symlink): {rel}"
         try:
             resolved = path.resolve(strict=True)
-        except OSError:
+        except (OSError, RuntimeError):
             return "", f"file not found: {rel}"
         if not resolved.is_relative_to(wt_root):
             return "", f"file escapes worktree: {rel}"
         if not resolved.is_file():
             return "", f"file not found: {rel}"
+        # A directory link inside the worktree must not alias a non-editable file.
+        if not editable(cfg, resolved.relative_to(wt_root).as_posix()):
+            return "", f"resolved file not editable: {rel}"
+        if resolved.stat().st_nlink != 1:
+            return "", f"refusing hard-linked file: {rel}"
+        paths[rel] = resolved
         if rel not in current:
             raw = path.read_bytes().decode("utf-8", errors="surrogateescape")
             newline[rel] = "\r\n" if "\r\n" in raw else "\n"
@@ -544,9 +552,16 @@ def apply_edits(cfg: Config, wt: Path, edits: list[dict]) -> tuple[str, str]:
             )
     if not diff:
         return "", "edits produce no change"
+    # Validate the whole batch again before any write, including link aliases.
+    for rel, resolved in paths.items():
+        try:
+            if (wt / rel).resolve(strict=True) != resolved or resolved.stat().st_nlink != 1:
+                return "", f"file changed while preparing edits: {rel}"
+        except (OSError, RuntimeError):
+            return "", f"file changed while preparing edits: {rel}"
     for rel, text in current.items():
         if text != originals[rel]:
-            (wt / rel).write_bytes(text.replace("\n", newline[rel]).encode("utf-8", errors="surrogateescape"))
+            paths[rel].write_bytes(text.replace("\n", newline[rel]).encode("utf-8", errors="surrogateescape"))
     return "".join(diff), ""
 
 
@@ -839,7 +854,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--iterations", type=int, default=5, help="routines to attempt (default 5)")
-    ap.add_argument("--max-usd", type=float, default=2.0, help="stop before spending more than this (default 2)")
+    ap.add_argument("--max-usd", type=float, default=2.0, help="budget using configured prices and conservative request estimates (default 2)")
     ap.add_argument("--routine", action="append", default=[], help="restrict to these routine names")
     ap.add_argument("--dry-run", action="store_true", help="build baseline and list candidates; no API calls")
     ap.add_argument("--mock-script", type=Path, help="replay proposals/verdicts from JSON (offline testing)")
@@ -847,6 +862,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs-dir", type=Path, default=Path.home() / ".z80-skills" / "shrink-runs")
     ap.add_argument("--keep-worktree", action="store_true")
     args = ap.parse_args(argv)
+    if not math.isfinite(args.max_usd) or args.max_usd <= 0:
+        ap.error("--max-usd must be finite and greater than zero")
 
     cfg = load_config(args.config)
     python = python_for_shell(cfg)
@@ -864,7 +881,7 @@ def main(argv: list[str] | None = None) -> int:
                 env = {}
             else:
                 env = load_env(args.env)
-            agent = LLMAgent(cfg, create_client(cfg.provider, env, cfg.prices, cfg.base_url, cfg.api_key_env))
+            agent = LLMAgent(cfg, create_client(cfg.provider, env, cfg.prices, cfg.base_url, cfg.api_key_env, args.max_usd))
 
     primary_status = git(cfg.root, "status", "--porcelain")
     wt = Worktree.create(cfg.root, stamp)
@@ -1041,7 +1058,7 @@ def main(argv: list[str] | None = None) -> int:
                         proposal = agent.feedback(feedback)
                         continue
                     break
-            except ApiFatal:
+            except (ApiFatal, BudgetExhausted):
                 raise
             except (RuntimeError, OSError, ValueError) as exc:
                 outcome, detail = "ERROR", f"{type(exc).__name__}: {exc}"[:200]
@@ -1061,6 +1078,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"${cost:.2f}  {saved_txt}  spent ${agent.spent:.2f}"
             )
             log.event(kind="result", routine=r.name, outcome=outcome, detail=detail, cost=cost, sizes=sizes)
+    except BudgetExhausted as exc:
+        stop_reason = f"budget stop: {exc}"
     except ApiFatal as exc:
         stop_reason = f"API stopped the run: {exc}"
         exit_code = 3

@@ -18,8 +18,8 @@ survive every configured gate.
    (`size_symbol - origin` from the map, or file sizes for overlays/banks).
 3. Ranks editable routines by size from the first target's map (`code_compiler`
    and `code_user`, plus mapped overlay `.map` files when configured).
-4. For up to `--iterations` routines (default `5`; stops before exceeding
-   `--max-usd`, default `2`):
+4. For up to `--iterations` routines (default `5`; checks `--max-usd`, default
+   `2`, before every generation request):
    - The configured proposer model (`proposer_model`, Anthropic or
      OpenAI-compatible) receives the routine source, compiled output (`z88dk-dis`
      when `binary` is configured), project rules, and `shrink-z80` /
@@ -38,6 +38,22 @@ survive every configured gate.
 
 The model reviewer is a heuristic filter, not formal proof. One commit per
 routine keeps any hardware regression trivial to bisect and revert.
+
+Edits resolve their real destination before writing. Links escaping the
+worktree, aliases to non-editable files and files with multiple hard links are
+rejected without applying the batch.
+
+The budget uses configured prices. Before every proposal, review, repair or
+nudge it reserves the input estimate plus 10% and 1024 tokens of headroom at the
+highest applicable input rate, and the maximum output cost. Anthropic requests
+use the provider's input-token count; OpenAI-compatible requests use the UTF-8
+size of the serialized request as an upper bound. If the remaining budget
+cannot cover the reservation, the run stops and discards the pending candidate.
+Generation requests have no automatic retries; an uncertain API response stops
+the run. Token counts and configured prices are estimates, so this is not a
+provider-enforced billing cap. Keep prices current and use provider spending
+controls when a strict billing limit is required. See
+[token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting).
 
 ## Setup
 

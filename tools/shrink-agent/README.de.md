@@ -18,8 +18,8 @@ jedes definierte Gate bestehen.
    Ziels (`size_symbol - origin` aus der Map oder Dateigrößen bei Overlays/Bänken).
 3. Sortiert bearbeitbare Routinen nach Größe aus der Map des ersten Ziels
    (`code_compiler` und `code_user`, optional inkl. Overlay-`.map`-Dateien).
-4. Für bis zu `--iterations` Routinen (Standard `5`; bricht vor Überschreiten
-   von `--max-usd`, Standard `2`, ab):
+4. Für bis zu `--iterations` Routinen (Standard `5`; prüft `--max-usd`,
+   Standard `2`, vor jeder Generierungsanfrage):
    - Das konfigurierte Proposer-Modell (`proposer_model`, Anthropic oder
      OpenAI-kompatibel) erhält Quelltext, Disassembly (`z88dk-dis`, sofern
      `binary` angegeben ist), Projektregeln und Hinweise aus `shrink-z80` /
@@ -38,6 +38,23 @@ jedes definierte Gate bestehen.
 Das Modell-Review ist ein heuristischer Filter, kein formaler Beweis. Ein
 separater Commit je Routine erleichtert Bisecting und Rollback bei
 Hardware-Regressionen.
+
+Änderungen lösen vor dem Schreiben ihr tatsächliches Ziel auf. Links, die das
+Worktree verlassen, Aliase auf nicht bearbeitbare Dateien und Dateien mit
+mehreren Hardlinks werden abgelehnt, ohne den Stapel anzuwenden.
+
+Das Budget nutzt die konfigurierten Preise. Vor jedem Vorschlag, Review,
+Reparaturversuch oder jeder Nachfrage reserviert es die Eingabeschätzung plus
+10 % und 1024 Token Puffer zum höchsten anwendbaren Eingabetarif sowie die
+maximalen Ausgabekosten. Anthropic-Anfragen nutzen die Token-Zählung des
+Anbieters; OpenAI-kompatible Anfragen nutzen die UTF-8-Größe der serialisierten
+Anfrage als Obergrenze. Deckt das Restbudget die Reservierung nicht, endet der
+Lauf und verwirft den offenen Kandidaten. Generierungsanfragen werden nicht
+automatisch wiederholt; eine unsichere API-Antwort beendet den Lauf.
+Token-Zählungen und Preise sind Schätzungen, also keine vom Anbieter
+durchgesetzte Abrechnungsgrenze. Halten Sie die Preise aktuell und nutzen Sie
+die Ausgabenkontrollen des Anbieters, wenn ein striktes Limit nötig ist. Siehe
+[token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting).
 
 ## Einrichtung
 

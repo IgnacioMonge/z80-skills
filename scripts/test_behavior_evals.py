@@ -90,20 +90,24 @@ class BehaviorEvalTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "source"
             home = Path(tmp) / "codex"
-            installed = home / "plugins/cache/personal/z80-skills/1.2.3"
+            installed = home / "plugins/cache/backup-desarrollo/z80-skills/1.2.3"
             for tree in (root, installed):
                 (tree / ".codex-plugin").mkdir(parents=True)
                 (tree / ".codex-plugin/plugin.json").write_text('{"version":"1.2.3"}')
                 (tree / "skills").mkdir()
                 (tree / "skills/SKILL.md").write_text("identical")
+            plugin = {"pluginId": "z80-skills@backup-desarrollo", "name": "z80-skills",
+                      "version": "1.2.3", "installed": True, "enabled": True}
             with (
                 mock.patch.object(behavior, "ROOT", root),
                 mock.patch.dict("os.environ", {"CODEX_HOME": str(home)}),
-                mock.patch.object(behavior, "installed_version", return_value="1.2.3"),
+                mock.patch.object(behavior, "installed_plugin", return_value=plugin),
             ):
                 check = behavior.verify_installation("codex", False)
                 self.assertTrue(check["installed_content_verified"])
                 self.assertEqual(check["file_count"], 2)
+                self.assertEqual(check["plugin_reference"], "z80-skills@backup-desarrollo")
+                self.assertEqual(Path(check["root"]), installed)
                 (installed / "skills/SKILL.md").write_text("different")
                 with self.assertRaisesRegex(SystemExit, "skills/SKILL.md"):
                     behavior.verify_installation("codex", False)
@@ -112,6 +116,17 @@ class BehaviorEvalTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "obsolete.md"):
                     behavior.verify_installation("codex", False)
 
+    def test_installation_verification_rejects_ambiguous_or_unsafe_catalog_entries(self) -> None:
+        with mock.patch.object(behavior, "installed_plugin", side_effect=ValueError("multiple enabled")):
+            with self.assertRaisesRegex(SystemExit, "multiple enabled"):
+                behavior.verify_installation("codex", False)
+        for reference, version in (("z80-skills@..", "1.2.3"), ("z80-skills", "1.2.3"), ("z80-skills@personal", "../x")):
+            plugin = {"pluginId": reference, "name": "z80-skills", "version": version, "installed": True, "enabled": True}
+            with self.subTest(reference=reference, version=version):
+                with mock.patch.object(behavior, "installed_plugin", return_value=plugin):
+                    with self.assertRaisesRegex(SystemExit, "cannot identify"):
+                        behavior.verify_installation("codex", False)
+
     def test_codex_command_resolves_to_platform_launcher(self) -> None:
         launcher = r"C:\Users\example\AppData\Roaming\npm\codex.CMD"
         with mock.patch.object(behavior.shutil, "which", return_value=launcher):
@@ -119,6 +134,45 @@ class BehaviorEvalTest(unittest.TestCase):
         with mock.patch.object(behavior.shutil, "which", return_value=None):
             with self.assertRaises(FileNotFoundError):
                 behavior.resolve_codex_bin("codex")
+
+    def test_installation_detection_accepts_any_marketplace(self) -> None:
+        for marketplace in ("personal", "backup-desarrollo"):
+            with self.subTest(marketplace=marketplace):
+                plugin = {"pluginId": f"z80-skills@{marketplace}", "name": "z80-skills",
+                          "version": "0.8.5", "installed": True, "enabled": True}
+                result = mock.Mock(returncode=0, stdout=json.dumps({"installed": [plugin]}))
+                with mock.patch.object(behavior.subprocess, "run", return_value=result) as run:
+                    self.assertEqual(behavior.installed_plugin("codex"), plugin)
+                    self.assertEqual(behavior.installed_version("codex"), "0.8.5")
+                self.assertEqual(run.call_args.args[0], ["codex", "plugin", "list", "--json"])
+
+    def test_installation_detection_rejects_ambiguity_and_supports_selection(self) -> None:
+        plugins = [{"pluginId": f"z80-skills@{m}", "name": "z80-skills", "version": v,
+                    "installed": True, "enabled": True}
+                   for m, v in (("personal", "0.8.4"), ("backup-desarrollo", "0.8.5"))]
+        result = mock.Mock(returncode=0, stdout=json.dumps({"installed": plugins}))
+        with mock.patch.object(behavior.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(ValueError, "multiple enabled"):
+                behavior.installed_plugin("codex")
+            self.assertEqual(behavior.installed_version("codex", "z80-skills@backup-desarrollo"), "0.8.5")
+            self.assertEqual(behavior.installed_version("codex", "z80-skills@personal"), "0.8.4")
+            self.assertIsNone(behavior.installed_plugin("codex", "z80-skills@missing"))
+
+    def test_installation_detection_ignores_disabled_and_other_plugins(self) -> None:
+        plugins = [{"pluginId": "z80-skills@personal", "name": "z80-skills", "version": "old", "installed": True, "enabled": False},
+                   {"name": "unrelated", "installed": True, "enabled": True},
+                   {"name": "z80-skills", "installed": False, "enabled": True}]
+        with mock.patch.object(behavior.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=json.dumps({"installed": plugins}))):
+            self.assertIsNone(behavior.installed_version("codex"))
+        with self.assertRaisesRegex(ValueError, "--plugin"):
+            behavior.installed_plugin("codex", "another-plugin@personal")
+
+    def test_installation_detection_does_not_hide_catalog_failures(self) -> None:
+        for code, catalog in ((1, '{"installed": []}'), (0, "invalid"), (0, '{}'), (0, '{"installed": [null]}')):
+            with self.subTest(code=code, catalog=catalog):
+                with mock.patch.object(behavior.subprocess, "run", return_value=mock.Mock(returncode=code, stdout=catalog)):
+                    with self.assertRaisesRegex(ValueError, "cannot inspect"):
+                        behavior.installed_plugin("codex")
 
     def test_run_case_uses_json_telemetry_and_native_effort_config(self) -> None:
         case = {

@@ -506,6 +506,9 @@ python3 scripts/run_behavior_evals.py --suite evals/policy.jsonl --dry-run
 真实评测要求已安装的 Codex 插件版本及文件哈希与 `.codex-plugin/plugin.json`
 一致。参见[策略评测说明](evals/POLICY.md)。`evals/baseline.json` 仅保留历史基线记录。
 
+运行器会在任意 marketplace 中自动识别已启用的 `z80-skills` 安装。若启用了多个，
+请用 `--plugin z80-skills@marketplace-name` 指定其一。
+
 ## 许可证
 
 本项目基于 [MIT 许可证](LICENSE) 开源。

@@ -540,6 +540,10 @@ Live-Läufe verlangen Übereinstimmung von Version und SHA-256-Hashes mit
 `.codex-plugin/plugin.json`. Siehe [Policy-Evaluation](evals/POLICY.md).
 `evals/baseline.json` dokumentiert nur historische Läufe.
 
+Der Runner erkennt die aktivierte `z80-skills`-Installation in jedem
+Marketplace automatisch. Sind mehrere aktiviert, wählen Sie eine mit
+`--plugin z80-skills@marketplace-name`.
+
 ## Lizenz
 
 Dieses Projekt steht unter der [MIT-Lizenz](LICENSE).

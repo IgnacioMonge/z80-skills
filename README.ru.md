@@ -533,6 +533,10 @@ python3 scripts/run_behavior_evals.py --suite evals/policy.jsonl --dry-run
 `.codex-plugin/plugin.json`. См. [оценку политик](evals/POLICY.md).
 `evals/baseline.json` хранит только исторические результаты.
 
+Раннер автоматически находит включённую установку `z80-skills` в любом
+маркетплейсе. Если включено несколько, выберите одну через
+`--plugin z80-skills@имя-маркетплейса`.
+
 ## Лицензия
 
 Проект распространяется по [лицензии MIT](LICENSE).
