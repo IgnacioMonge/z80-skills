@@ -74,8 +74,8 @@ manuelle n'est requise (Codex gère son propre cache versionné via
 | Hôte | Installation | Invocation explicite | Points d'entrée implicites | Statut |
 |---|---|---|---|---|
 | Codex | Plugin du marketplace personnel | `$route-z80`, `$debug-z80`, … | `route-z80`, `workflow` | Complet ; les évaluations comportementales tournent ici |
-| Claude Code | Jonctions (Windows) ou liens symboliques (macOS, Linux) | `/route-z80`, `/debug-z80`, … | `route-z80`, `workflow` | Complet |
-| Grok Build | `[skills].paths` dans `~/.grok/config.toml` | Via le catalogue de skills Grok | Suit le catalogue Grok ; les restrictions Codex/Claude peuvent ne pas s'appliquer | Chargement complet des skills |
+| Claude Code | Jonctions (Windows) ou liens symboliques (macOS, Linux) | `/route-z80`, `/debug-z80`, … | Les onze skills | Complet |
+| Grok Build | `[skills].paths` dans `~/.grok/config.toml` | Via le catalogue de skills Grok | Suit le catalogue Grok ; les restrictions Codex peuvent ne pas s'appliquer | Chargement complet des skills |
 | Gemini / Antigravity | `~/.gemini/config/plugins.json` via `scripts/install-for-gemini.ps1` | Langage naturel ou catalogue | `route-z80`, `workflow` | Chargement complet des skills et délégation |
 
 Dans chaque hôte, décrivez simplement la tâche en langage naturel : `route-z80`
@@ -170,9 +170,8 @@ onze skills, ainsi que `~/.claude/scripts` et `~/.claude/tools` afin de résoudr
 obsolètes sont remplacés, tandis que d'éventuels répertoires réels sont signalés
 sans être supprimés.
 
-Seuls `route-z80` et `workflow` autorisent l'invocation implicite ; les neuf
-spécialistes déclarent `disable-model-invocation: true` et s'appellent avec
-`/develop-z80`, `/optimize-z80`, etc.
+Claude Code peut charger de lui-même chacun des onze skills. On peut aussi les
+appeler directement avec `/develop-z80`, `/optimize-z80`, etc.
 
 ### Grok Build
 

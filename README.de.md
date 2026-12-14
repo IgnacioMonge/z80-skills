@@ -73,8 +73,8 @@ versionierte Kopie).
 | Host | Installation | Expliziter Aufruf | Implizite Einstiegspunkte | Status |
 |---|---|---|---|---|
 | Codex | Persönliches Marketplace-Plugin | `$route-z80`, `$debug-z80`, … | `route-z80`, `workflow` | Vollständig; Behavior-Evals laufen hier |
-| Claude Code | Junctions (Windows) oder Symlinks (macOS, Linux) | `/route-z80`, `/debug-z80`, … | `route-z80`, `workflow` | Vollständig |
-| Grok Build | `[skills].paths` in `~/.grok/config.toml` | Über den Grok-Skill-Katalog | Folgt Groks Katalog; Codex-/Claude-Schranken greifen ggf. nicht | Vollständiges Skill-Laden |
+| Claude Code | Junctions (Windows) oder Symlinks (macOS, Linux) | `/route-z80`, `/debug-z80`, … | Alle elf Skills | Vollständig |
+| Grok Build | `[skills].paths` in `~/.grok/config.toml` | Über den Grok-Skill-Katalog | Folgt Groks Katalog; Codex-Schranken greifen ggf. nicht | Vollständiges Skill-Laden |
 | Gemini / Antigravity | `~/.gemini/config/plugins.json` über `scripts/install-for-gemini.ps1` | Natürliche Sprache oder Katalog | `route-z80`, `workflow` | Vollständiges Laden und Delegations-Mapping |
 
 Auf jedem Host kannst du die Aufgabe einfach in natürlicher Sprache beschreiben;
@@ -169,9 +169,8 @@ elf Skills sowie `~/.claude/scripts` und `~/.claude/tools`, sodass
 `../../scripts/...` und `../../tools/...` funktionieren. Veraltete Links
 werden ersetzt; reale Ordner bleiben unberührt mit Warnung bestehen.
 
-Nur `route-z80` und `workflow` erlauben implizite Aktivierung; die neun
-Spezialisten setzen `disable-model-invocation: true` und werden per
-`/develop-z80`, `/optimize-z80` usw. aufgerufen.
+Claude Code kann jeden der elf Skills selbst laden. Sie lassen sich auch direkt
+per `/develop-z80`, `/optimize-z80` usw. aufrufen.
 
 ### Grok Build
 

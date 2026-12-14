@@ -72,8 +72,8 @@ plugin add`).
 | Хост | Установка | Явный вызов | Неявные точки входа | Статус |
 |---|---|---|---|---|
 | Codex | Плагин личного маркетплейса | `$route-z80`, `$debug-z80`, … | `route-z80`, `workflow` | Полный; поведенческие тесты запускаются здесь |
-| Claude Code | Junctions (Windows) или симлинки (macOS, Linux) | `/route-z80`, `/debug-z80`, … | `route-z80`, `workflow` | Полный |
-| Grok Build | `[skills].paths` в `~/.grok/config.toml` | Через каталог skills Grok | Использует каталог Grok; ограничения Codex/Claude могут не действовать | Полная загрузка skills |
+| Claude Code | Junctions (Windows) или симлинки (macOS, Linux) | `/route-z80`, `/debug-z80`, … | Все одиннадцать | Полный |
+| Grok Build | `[skills].paths` в `~/.grok/config.toml` | Через каталог skills Grok | Использует каталог Grok; ограничения Codex могут не действовать | Полная загрузка skills |
 | Gemini / Antigravity | `~/.gemini/config/plugins.json` через `scripts/install-for-gemini.ps1` | Естественный язык или каталог | `route-z80`, `workflow` | Полная загрузка skills и схема делегирования |
 
 На любом хосте можно описать задачу обычным языком — `route-z80` выберет
@@ -165,9 +165,8 @@ sh scripts/install-for-claude.sh
 разрешались ссылки `../../scripts/...` и `../../tools/...`. Скрипты идемпотентны:
 устаревшие ссылки заменяются, а реальные каталоги не удаляются.
 
-Неявно вызываются только `route-z80` и `workflow`; остальные девять имеют
-`disable-model-invocation: true` и запускаются через `/develop-z80`,
-`/optimize-z80` и т. д.
+Claude Code может сам загрузить любой из одиннадцати навыков. Их можно вызвать
+и напрямую: `/develop-z80`, `/optimize-z80` и т. д.
 
 ### Grok Build
 

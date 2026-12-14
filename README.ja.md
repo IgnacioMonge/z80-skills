@@ -70,8 +70,8 @@ flowchart LR
 | ホスト | インストール方法 | 明示呼び出し | 暗黙エントリーポイント | 状態 |
 |---|---|---|---|---|
 | Codex | パーソナルマーケットプレイスプラグイン | `$route-z80`、`$debug-z80` など | `route-z80`、`workflow` | 完全対応（振る舞い評価はここで実行） |
-| Claude Code | Junction（Windows）またはシンボリックリンク（macOS、Linux） | `/route-z80`、`/debug-z80` など | `route-z80`、`workflow` | 完全対応 |
-| Grok Build | `~/.grok/config.toml` の `[skills].paths` | Grok スキルカタログ経由 | Grok のカタログに従う（Codex/Claude 制限項目は非適用の場合あり） | スキル完全読み込み |
+| Claude Code | Junction（Windows）またはシンボリックリンク（macOS、Linux） | `/route-z80`、`/debug-z80` など | 11 個すべて | 完全対応 |
+| Grok Build | `~/.grok/config.toml` の `[skills].paths` | Grok スキルカタログ経由 | Grok のカタログに従う（Codex 制限項目は非適用の場合あり） | スキル完全読み込み |
 | Gemini / Antigravity | `scripts/install-for-gemini.ps1` で `~/.gemini/config/plugins.json` 登録 | 自然言語またはカタログ | `route-z80`、`workflow` | スキル完全読み込み・委譲マッピング対応 |
 
 どのホストでも自然言語で依頼するだけで `route-z80` が専門スキルを選びます。
@@ -163,9 +163,8 @@ sh scripts/install-for-claude.sh
 `../../tools/...` の参照を解決可能にします。冪等であり、古いリンクは張り替え、
 既存の実ディレクトリは削除せず警告のみ出します。
 
-暗黙起動は `route-z80` と `workflow` のみで、9 つの専門スキルは
-`disable-model-invocation: true` により `/develop-z80`、`/optimize-z80` の
-ように呼び出します。
+Claude Code は 11 個のスキルをすべて自動で読み込めます。`/develop-z80`、
+`/optimize-z80` のように直接呼び出すこともできます。
 
 ### Grok Build
 

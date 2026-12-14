@@ -5,9 +5,10 @@ router and an adaptive workflow for Z80/ZX Spectrum C, assembly and mixed
 z88dk/SDCC projects. See the [skill catalog](../README.md#which-skill-do-i-need).
 
 Domain and effort are separate: `route-z80` selects one specialist contract;
-`workflow` selects the smallest sufficient execution level. Only the router
-participates in implicit Z80-domain selection, even for unambiguous requests.
-The nine routed skills are explicit-only and loaded individually.
+`workflow` selects the smallest sufficient execution level. In Codex only the
+router participates in implicit Z80-domain selection, even for unambiguous
+requests, and the nine routed skills are explicit-only. Claude Code may invoke
+any of them on its own. Each is loaded individually.
 
 Scanners, research and workers produce candidates; the main agent verifies and
 ranks them using current source and fresh, source-matched artifacts. Mutation,

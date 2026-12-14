@@ -66,8 +66,8 @@ flowchart LR
 | 宿主 | 安装方式 | 显式调用 | 隐式入口 | 状态 |
 |---|---|---|---|---|
 | Codex | 个人市场插件 | `$route-z80`、`$debug-z80` 等 | `route-z80`、`workflow` | 完整；行为评测在此运行 |
-| Claude Code | Junctions（Windows）或符号链接（macOS、Linux） | `/route-z80`、`/debug-z80` 等 | `route-z80`、`workflow` | 完整 |
-| Grok Build | `~/.grok/config.toml` 中的 `[skills].paths` | 通过 Grok 技能目录 | 遵循 Grok 目录；Codex/Claude 限制字段可能不生效 | 完整加载技能 |
+| Claude Code | Junctions（Windows）或符号链接（macOS、Linux） | `/route-z80`、`/debug-z80` 等 | 全部 11 个技能 | 完整 |
+| Grok Build | `~/.grok/config.toml` 中的 `[skills].paths` | 通过 Grok 技能目录 | 遵循 Grok 目录；Codex 限制字段可能不生效 | 完整加载技能 |
 | Gemini / Antigravity | 通过 `scripts/install-for-gemini.ps1` 注册至 `~/.gemini/config/plugins.json` | 自然语言或目录 | `route-z80`、`workflow` | 完整技能加载与子智能体映射 |
 
 在任何宿主中都可以直接用自然语言描述任务，由 `route-z80` 选择最合适的专家。
@@ -156,9 +156,8 @@ sh scripts/install-for-claude.sh
 `../../tools/...` 正常解析。脚本具备幂等性：自动替换失效链接，遇到真实目录时
 仅提示而不删除。
 
-仅 `route-z80` 与 `workflow` 允许隐式触发；其余 9 位专家均设置
-`disable-model-invocation: true`，通过 `/develop-z80`、`/optimize-z80` 等显式
-调用。
+Claude Code 可自行加载全部 11 个技能，也可通过 `/develop-z80`、`/optimize-z80`
+等直接调用。
 
 ### Grok Build
 

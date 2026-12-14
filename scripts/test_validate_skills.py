@@ -192,12 +192,9 @@ class ValidateSkillsTest(unittest.TestCase):
             with self.subTest(skill=skill.name):
                 frontmatter = yaml.safe_load((skill / "SKILL.md").read_text(encoding="utf-8").split("---", 2)[1])
                 agent = yaml.safe_load((skill / "agents" / "openai.yaml").read_text(encoding="utf-8"))
-                if skill.name in SPECIALISTS:
-                    self.assertIs(frontmatter["disable-model-invocation"], True)
-                    self.assertIs(agent["policy"]["allow_implicit_invocation"], False)
-                else:
-                    self.assertNotIn("disable-model-invocation", frontmatter)
-                    self.assertIs(agent["policy"]["allow_implicit_invocation"], True)
+                self.assertNotIn("disable-model-invocation", frontmatter)
+                self.assertIs(
+                    agent["policy"]["allow_implicit_invocation"], skill.name not in SPECIALISTS)
                 valid, message = validate_skill(skill)
                 self.assertTrue(valid, message)
         result = self.run_cli()

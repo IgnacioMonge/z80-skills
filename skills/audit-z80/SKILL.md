@@ -1,7 +1,6 @@
 ---
 name: audit-z80
 description: Evidence-first, read-only review of mixed Z80 ASM/C projects, especially ZX Spectrum code built with z88dk or SDCC. Use for preventive or broad bug audits, for the correctness risk of a change set (diff, branch, or PR) without an observed failure, involving ABI, stack/register/flag clobbers, ISR/shared state, memory maps, banks/overlays, firmware, generated code, toolchain behavior, hardware timing, or regression risk, or for an expert craft review of whether an expert Z80/SDCC programmer would accept the code or find it inflated, hollow, duplicated, or non-idiomatic, including vibecoded or AI-generated code. Do not use for root-cause diagnosis of one observed failure. Uses the shared workflow skill to scale execution while preserving Z80-specific evidence and safety gates.
-disable-model-invocation: true
 ---
 
 # Audit Z80

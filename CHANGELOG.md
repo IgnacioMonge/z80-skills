@@ -40,6 +40,8 @@
 - Behavior evals detect the enabled `z80-skills` installation in any
   marketplace through the JSON plugin catalog, verify that marketplace's cached
   copy and accept `--plugin z80-skills@marketplace` when several are enabled.
+- Claude Code can invoke the nine specialists without the user typing their
+  slash command. The Codex policy is unchanged.
 
 ### Fixed
 
