@@ -63,8 +63,8 @@ y `dzx0_compact` por `TRAMAZX_END`, `TRAMAZX_SHORT` y `tramazx_compact`.
 |---|---|---|---:|
 | Predeterminada | `z80/dzx0_classic.asm` | `dzx0_classic` | 69 |
 | `--v2` | `z80/dzx0_v2.asm` | `dzx0_v2` | 68 |
-| `--compact N` | `z80/dzx0_classic.asm` con `DEFINE TRAMAZX_END N` | `tramazx_compact` | 73 |
-| `--compact N --short` | Igual, añadiendo `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 |
+| `--compact N` | `z80/dzx0_classic.asm` con `DEFINE TRAMAZX_END N` | `tramazx_compact` | 73 (71 con N=255) |
+| `--compact N --short` | Igual, añadiendo `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 (68 con N=2) |
 
 Ejemplo para una pantalla de 6.912 bytes comprimida con la primera orden.
 
@@ -90,9 +90,11 @@ como el fichero incluido. Ensambla solo el lector elegido para cada grupo.
   adicionales a la dirección de retorno.
 - **Memoria**. Empieza con zonas separadas. Para solapar hacia delante,
   sitúa el flujo en `destino + tamaño_original + delta - tamaño_comprimido`.
-  Usa el delta que informe el PC para ese flujo. Comprueba que las zonas
-  siguen visibles, sin desbordamiento de dirección, y que código, pila y
-  datos vivos quedan a salvo.
+  El delta del compresor actual incluye el posible crecimiento del flujo
+  para que empiece en DE o después. En Compact puede valer cero. Con el
+  paquete 0.11.1 comprueba `tamaño_comprimido <= tamaño_original + delta`
+  antes de usar ese búfer. Comprueba el mapa, los límites de dirección,
+  el código, la pila y los datos vivos.
 - **Datos de confianza**. Estos lectores carecen de validación de límites.
   Mantén las comprobaciones del cargador sobre tamaño de entrada, salida,
   tabla de bloques y bancos. Una combinación incorrecta puede sobrescribir memoria.
@@ -139,8 +141,8 @@ pieza:
   byte del diccionario, vuelve a comprimir **todos** los bloques dependientes.
 - `--short` comprueba cada valor Elias (máximo 255) y cada distancia
   (máximo `128 × (N − 1)`). No cambia los bytes del flujo. Si falla, detén la
-  compilación. Retira `--short` y `TRAMAZX_SHORT` para ese lector y usa la
-  variante de 73 bytes con el mismo N. El tamaño del bloque por sí solo
+  compilación. Retira `--short` y `TRAMAZX_SHORT` para ese lector y usa el
+  lector completo con el mismo N. El tamaño del bloque por sí solo
   no garantiza que el lector corto sirva.
 
 ### Ajustar el diccionario a la RAM disponible
@@ -162,7 +164,9 @@ a recortar un borrador mayor según las copias que ha elegido el compresor.
 Recomprime las muestras y elige el menor **total de diccionario más datos
 comprimidos** entre los candidatos válidos. En caso de empate prefiere el
 diccionario menor. Con `--short`, un solo flujo incompatible descarta ese
-candidato. Si ninguno sirve, el entrenamiento falla.
+candidato. Si fallan los candidatos habituales y el mayor bloque más el
+límite supera el alcance del lector corto, se prueba un prefijo menor.
+Si ninguno sirve, el error identifica la muestra y el motivo del último rechazo.
 
 Para una compilación final con el espacio del prefijo muy ajustado, usa
 `--train-max` en lugar de `--train-best`. La descarga para Windows incluye
@@ -184,8 +188,10 @@ La segunda orden es opcional. Para probar un límite menor, indica el
 diccionario anterior con `--dict` y elige otro archivo de salida. Max prueba
 a quitar bytes del principio para conservar las distancias respecto a `DE`
 y también del interior para aprovechar zonas poco útiles. Compara los
-recortes con Best y refina el mejor candidato. Mide de nuevo los flujos y
-vuelve a comprimir **todos** los bloques con el diccionario elegido.
+recortes con Best y refina el mejor candidato. Max también admite una semilla
+manual cuando las muestras no comparten ninguna secuencia útil de cuatro
+bytes. Mide de nuevo los flujos y vuelve a comprimir **todos** los bloques
+con el diccionario elegido.
 
 El entrenamiento utiliza varios núcleos y puede tardar minutos.
 Guarda el diccionario con los recursos y usa
@@ -203,7 +209,8 @@ el mapa antes de atribuir ese ahorro a la RAM residente.
 El PC calcula costes desde el final del bloque. Compara tramos literales,
 copias de distinta longitud y cadenas que reutilizan la última distancia,
 incluso para un solo byte. En un empate de bits prefiere menos órdenes.
-El tiempo puede crecer cuadráticamente en bloques muy repetitivos.
+El tiempo es lineal en bloques de un solo valor repetido y puede crecer
+cuadráticamente en otros bloques muy repetitivos.
 El ejecutable no invoca otro compresor.
 
 Classic y v2 permiten distancias de hasta 32.640 bytes. Compact reserva el

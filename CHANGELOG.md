@@ -4,9 +4,23 @@
 
 ### Changed
 
+- TramaZX Compact now takes 71 bytes with marker 255 and 68 bytes with
+  marker 2 in short mode. Existing streams still work with the same marker.
+- TramaZX parses uniform blocks in linear time. Dictionary training skips
+  unused entries and zero updates, and Max uses a smaller rotation table
+  when its counts fit in 32 bits.
 - The project notes now map TramaZX sources, test dependencies and reader
   constraints. The release and verification guides link to the canonical
   commands and keep historical results separate from current checks.
+
+### Fixed
+
+- TramaZX includes expansion in the reported overlap margin so even a
+  growing stream fits at or above the destination address.
+- Best and Max retry a smaller prefix when short-reader distances may be
+  too long. Rejections identify the sample and the failed limit. Max can
+  use a manual seed without shared four-byte sequences and resume after
+  a rejected batch. Invalid output directories fail before training.
 
 ## [0.11.1] - 2026-12-19
 

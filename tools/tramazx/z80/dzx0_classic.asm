@@ -2,8 +2,8 @@
 ; Copyright (c) 2021, Einar Saukas. BSD-3-Clause, see LICENSE-zx0.
 ; HL = trusted stream, DE = destination. Both return just past the data.
 ; Clobbers AF, BC, AF'. Uses 4 stack bytes beyond the return address.
-; DEFINE TRAMAZX_END N before inclusion for TramaZX --compact N (73 bytes).
-; DEFINE TRAMAZX_SHORT only if every block passed --compact N --short (69 bytes).
+; DEFINE TRAMAZX_END N for --compact N (73 bytes, 71 for N=255).
+; DEFINE TRAMAZX_SHORT only if every block passed --compact N --short (69 bytes, 68 for N=2).
 ; A dictionary, if used, must end immediately before DE.
 
     IFDEF TRAMAZX_SHORT

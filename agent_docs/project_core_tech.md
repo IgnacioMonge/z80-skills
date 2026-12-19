@@ -28,7 +28,7 @@
 - [Train TramaZX dictionaries](../skills/shrink-z80/references/size-playbook-extended.md#comparing-tramazx-with-zx0)
   on the PC. Use `--dict old.dict --train-max` to try a smaller prefix.
   Keep the prefix mapped through `DE-1` and repack all dependent blocks if
-  it changes. Use the 69-byte Compact reader only if every block passes
+  it changes. Use the short Compact reader only if every block passes
   `--compact N --short` with the same marker. Verify RAM and bank savings
   against the linked image and map.
 - BridgeZX authorization covers only named sources, the selected Spectrum,

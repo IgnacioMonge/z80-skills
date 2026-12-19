@@ -37,7 +37,7 @@ def reader(root, work, name, marker=None):
             body,
         )
         assert count == 1
-        size += 4
+        size += 2 if marker == 255 else 4
     (work / "reader.asm").write_text(
         "    org #8000\nabout_output_left equ #7800\n" + body + "\n",
         encoding="utf-8",

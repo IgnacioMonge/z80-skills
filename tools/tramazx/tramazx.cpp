@@ -56,6 +56,9 @@ int main(int argc, char** argv) try {
             int limit = number(argv[++i], 4, 32512);
             fs::path output = argv[++i];
             bool exists = fs::exists(output);
+            if (!output.has_filename() || (exists && !fs::is_regular_file(output)) ||
+                (output.has_parent_path() && !fs::is_directory(output.parent_path())))
+                throw std::runtime_error("invalid dictionary output path: " + output.string());
             if (exists && !force) throw std::runtime_error("output exists (use -f to replace it)");
             Bytes seed;
             if (!dictionary.empty()) {

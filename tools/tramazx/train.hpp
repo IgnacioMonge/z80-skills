@@ -112,7 +112,8 @@ inline Bytes cover(const Samples& blocks, size_t limit, const Format* format) {
         uint64_t key = 0;
         for (size_t i = 0; i < std::min(result.size(), fragment.size() + width - 1); ++i) {
             key = ((key << 8) | result[i]) & mask;
-            if (i + 1 >= width) words[key] = {};
+            if (i + 1 < width) continue;
+            if (auto it = words.find(key); it != words.end()) it->second = {};
         }
     }
     return result;
@@ -172,16 +173,17 @@ struct TrainingResult {
 
 namespace training {
 inline TrainingResult measure(const Samples& blocks, Format format, const Bytes& dict,
-                              Cost ceiling = infinity) {
+                              Cost ceiling = infinity, std::string* rejection = nullptr) {
     if (dict.empty()) return {};
     Cost total = dict.size(), units = 0;
-    for (const Bytes& block : blocks) {
-        Bytes raw = prefixed(dict, block);
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        Bytes raw = prefixed(dict, blocks[i]);
         Parser p(raw, format, int(dict.size()));
         p.optimize();
         try {
             total += p.encode().data.size();
-        } catch (const ShortReaderError&) {
+        } catch (const ShortReaderError& e) {
+            if (rejection) *rejection = "sample " + std::to_string(i + 1) + ": " + e.what();
             return {};
         }
         if (total > ceiling) return {};
@@ -193,25 +195,35 @@ inline TrainingResult measure(const Samples& blocks, Format format, const Bytes&
 
 inline TrainingResult trainBest(const Samples& blocks, size_t limit, Format format,
                                 const Bytes& seed = {}) {
-    size_t room = format.window();
-    for (const Bytes& block : blocks) room = std::min(room, 65535 - block.size());
-    if (room < 4) throw std::runtime_error("no room for a dictionary before the largest sample");
+    size_t largest = 0;
+    for (const Bytes& block : blocks) largest = std::max(largest, block.size());
+    size_t room = std::min<size_t>(format.window(), 65535 - largest);
+    if (room < 4 && (seed.empty() || !room))
+        throw std::runtime_error("no room for a dictionary before the largest sample");
     limit = std::min(limit, room);
     TrainingResult best;
+    std::string rejection;
     auto consider = [&](const Bytes& dict) {
         if (dict == best.dictionary) return;
-        auto candidate = training::measure(blocks, format, dict, best.total);
+        auto candidate = training::measure(blocks, format, dict, best.total, &rejection);
         if (candidate.total < best.total ||
             (candidate.total == best.total && dict.size() < best.dictionary.size()))
             best = std::move(candidate);
     };
-    consider(train(blocks, limit));
+    consider(seed.empty() ? train(blocks, limit) : training::cover(blocks, limit, nullptr));
     // Reserve a third extra for pruning, rounded up to whole fragments.
     const size_t span = training::span;
     size_t draftSize = (4 * limit + 3 * span - 1) / (3 * span) * span;
     Bytes draft = training::cover(blocks, std::min(room, draftSize), &format);
     consider(training::prune(blocks, format, draft, limit));
     if (draft.size() > limit) consider(Bytes(draft.end() - limit, draft.end()));
+    // Keep valid long prefixes. Only retry if the normal candidates failed.
+    size_t reach = format.shortWindow();
+    if (format.shortReader && best.dictionary.empty() && limit > 4 && largest + limit > reach) {
+        // A block can exceed the window and still use only short copies.
+        size_t retry = largest + 4 <= reach ? reach - largest : std::max<size_t>(4, limit / 2);
+        consider(training::cover(blocks, retry, nullptr));
+    }
     if (seed.size() <= limit) {
         consider(seed);
     } else {
@@ -224,7 +236,7 @@ inline TrainingResult trainBest(const Samples& blocks, size_t limit, Format form
             consider(smaller);
         }
     }
-    if (best.dictionary.empty()) throw ShortReaderError();
+    if (best.dictionary.empty()) throw std::runtime_error("last candidate rejected at " + rejection);
     return best;
 }
 } // namespace tramazx

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <functional>
 #include <future>
+#include <limits>
 #include <numeric>
 #include <set>
 #include <tuple>
@@ -114,10 +115,12 @@ struct Edits {
         std::vector<int> left(m + 1);
         for (int i = m + 1; i < n; ++i) {
             int next = 0;
+            int value = src[i];
+            int following = i + 1 < n ? src[i + 1] : -1;
             for (int j = 0; j <= m; ++j) {
                 int l = left[j];
                 left[j] = next;
-                bool same = j < m && src[i] == src[j];
+                bool same = j < m && value == src[j];
                 next = same ? std::min(l + 1, reach) : 0;
                 if (same) continue;
                 // skip and take count bytes in the new and old prefix respectively.
@@ -138,11 +141,12 @@ struct Edits {
                     }
                     return best;
                 };
-                if (j < m && (l || (i + 1 < n && j + 1 < m && src[i + 1] == src[j + 1])))
-                    at[j].replace[src[i]] += gain(1, 1);
-                if (l || (i + 1 < n && j < m && src[i + 1] == src[j]))
-                    at[j].insert[src[i]] += gain(1, 0);
-                if (l && j + 1 < m && src[i] == src[j + 1]) at[j].join += gain(0, 1);
+                if (j < m && (l || (j + 1 < m && following == src[j + 1])))
+                    if (Cost g = gain(1, 1)) at[j].replace[value] += g;
+                if (l || (j < m && following == src[j]))
+                    if (Cost g = gain(1, 0)) at[j].insert[value] += g;
+                if (l && j + 1 < m && value == src[j + 1])
+                    if (Cost g = gain(0, 1)) at[j].join += g;
             }
         }
     }
@@ -219,6 +223,15 @@ struct Edits {
     // Moving runs nearer to DE can shorten their Elias distances. Consider
     // rotations at weak links, including both ends of the dictionary.
     void reorder(const Bytes& dict, Format format, int weight, std::vector<Bytes>& trials) const {
+        // Each copy contributes at most seven thresholds to a cumulative row.
+        if (copies.size() <= size_t(std::numeric_limits<int32_t>::max() / 7))
+            reorderWithCounts<int32_t>(dict, format, weight, trials);
+        else
+            reorderWithCounts<Cost>(dict, format, weight, trials);
+    }
+
+    template<class Count>
+    void reorderWithCounts(const Bytes& dict, Format format, int weight, std::vector<Bytes>& trials) const {
         int n = int(dict.size()), count = std::min(48 + 16 * weight, n + 1);
         std::vector<int> cuts(n + 1);
         std::iota(cuts.begin(), cuts.end(), 0);
@@ -231,9 +244,11 @@ struct Edits {
         std::sort(cuts.begin(), cuts.end());
 
         // Each power of two crossed by the high code saves one cost unit.
-        std::vector<std::vector<Cost>> saved(count, std::vector<Cost>(2 * n + 1));
+        size_t width = 2 * n + 1;
+        std::vector<Count> saved(count * width);
+        auto counts = [&](size_t i) { return saved.data() + i * width; };
         for (auto [j, d] : copies) {
-            auto& row = saved[std::upper_bound(cuts.begin(), cuts.end(), j) - cuts.begin()];
+            auto* row = counts(std::upper_bound(cuts.begin(), cuts.end(), j) - cuts.begin());
             for (int high = 2; high <= 128; high *= 2) {
                 int boundary = 128 * (high - 1 - (high > format.eof));
                 int x = n + d - boundary;
@@ -244,9 +259,10 @@ struct Edits {
             }
         }
         for (int i = 1; i < count; ++i) {
-            auto& row = saved[i];
-            std::partial_sum(row.begin(), row.end(), row.begin());
-            for (int j = 0; j <= 2 * n; ++j) row[j] += saved[i - 1][j];
+            auto* row = counts(i);
+            const auto* previous = counts(i - 1);
+            std::partial_sum(row, row + width, row);
+            for (size_t j = 0; j < width; ++j) row[j] += previous[j];
         }
         std::vector<std::tuple<Cost, int, int, int>> top;
         for (int i = 0; i < count; ++i) {
@@ -254,7 +270,7 @@ struct Edits {
                 for (int k = j + 1; k < count; ++k) {
                     int a = cuts[i], b = cuts[j], c = cuts[k];
                     int u = n + c - b, v = n + a - b;
-                    Cost gain = 8 * (saved[j][u] - saved[i][u] + saved[k][v] - saved[j][v])
+                    Cost gain = 8 * (Cost(counts(j)[u]) - counts(i)[u] + counts(k)[v] - counts(j)[v])
                               - weight * (loss(a) + loss(b) + loss(c));
                     if (top.size() == 3 && gain <= std::get<0>(top.back())) continue;
                     top.emplace_back(gain, a, b, c);
@@ -271,8 +287,9 @@ struct Edits {
 };
 
 // Each worker has its own counters. Limit extra copies for large dictionaries.
-inline Edits profile(const Samples& blocks, const Bytes& d, Format format) {
-    size_t tasks = std::min({size_t(5), 1 + blocks.size() / 16, 1 + 8192 / d.size()});
+inline Edits profile(const Samples& blocks, const Bytes& d, Format format, std::launch policy) {
+    size_t tasks = policy == std::launch::deferred ? 1 :
+        std::min({size_t(5), 1 + blocks.size() / 16, 1 + 8192 / d.size()});
     auto scan = [&](size_t i) {
         Edits e(int(d.size()));
         for (; i < blocks.size(); i += tasks) e.observe(d, blocks[i], format);
@@ -298,7 +315,7 @@ inline TrainingResult trainMax(const Samples& blocks, size_t limit, Format forma
     std::set<Bytes> tried{best.dictionary};
     for (int step = 0, stale = 0; step < 256 && stale < 32; ++step) {
         const auto& d = current.dictionary;
-        auto edits = training::profile(blocks, d, format);
+        auto edits = training::profile(blocks, d, format, policy);
         std::vector<Bytes> trials;
         // Start with several edits at once, then try alternatives to the
         // top-ranked byte as improvements slow down. Weights are in eighths.
@@ -315,7 +332,7 @@ inline TrainingResult trainMax(const Samples& blocks, size_t limit, Format forma
         for (auto& trial : trials) {
             if (!tried.insert(trial).second) continue;
             scores.push_back(std::async(policy, training::measure, std::cref(blocks), format,
-                                        std::cref(trial), best.total + 32));
+                                        std::cref(trial), best.total + 32, nullptr));
             if (scores.size() == 10) break;
         }
         ++stale;
@@ -325,7 +342,11 @@ inline TrainingResult trainMax(const Samples& blocks, size_t limit, Format forma
             if (std::tie(result.total, result.units) < std::tie(next.total, next.units))
                 next = std::move(result);
         }
-        if (next.dictionary.empty()) break;
+        if (next.dictionary.empty()) {
+            if (scores.empty() && current.dictionary == best.dictionary) break;
+            current = best;
+            continue;
+        }
         if (std::tie(next.total, next.units) < std::tie(best.total, best.units)) {
             best = next;
             stale = 0;

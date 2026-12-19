@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace tramazx {
@@ -16,6 +17,7 @@ struct Format {
     bool shortReader = false;
     int highCode(int high) const { return high + (high >= eof); }
     int window() const { return (eof == 256 ? 255 : 254) * 128; }
+    int shortWindow() const { return (eof - 1) * 128; }
 };
 constexpr Cost infinity = Cost{1} << 58;
 // One unit = two bits. The low 16 bits break ties by number of commands.
@@ -66,14 +68,14 @@ struct Copy {
 };
 
 struct ShortReaderError : std::runtime_error {
-    ShortReaderError() : std::runtime_error(
-        "stream requires the full Compact reader (omit --short and TRAMAZX_SHORT)") {}
+    explicit ShortReaderError(const std::string& why) : std::runtime_error(
+        "stream requires the full Compact reader (" + why + ", omit --short and TRAMAZX_SHORT)") {}
 };
 
 struct Writer {
     Bytes data;
     Format format;
-    int control = 0, mask = 0, peak = -65536;
+    int control = 0, mask = 0, peak = 0;
 
     void bit(bool value) {
         if (!mask) {
@@ -88,7 +90,8 @@ struct Writer {
     void elias(int value, bool high = false, bool backtrack = false) {
         // A remapped distance is above the marker. Only EOF may equal it.
         if (format.shortReader && (value > 255 || (high && value > format.eof)))
-            throw ShortReaderError();
+            throw ShortReaderError(high ? "distance exceeds " + std::to_string(format.shortWindow())
+                                        : "Elias value exceeds 255");
         int top = 1;
         while (top * 2 <= value) top *= 2;
         for (int b = top / 2; b; b >>= 1) {
@@ -165,6 +168,19 @@ struct Parser {
             previous[i] = head[src[i]];
             head[src[i]] = i;
         }
+        // A uniform block needs one literal and a repeat at the seeded distance.
+        // Price suffixes after a copy too, since the trainer reads them.
+        auto first = src.begin() + start;
+        if (n - start > 1 && std::equal(first, src.end() - 1, first + 1)) {
+            best[n - 1] = {byte + unit + 1, n};
+            for (int i = n - 2; i > start; --i) {
+                best[i] = {4 * unit + gamma[n - i - 1] + 1, i};
+                copies[i] = {n, 1, 0};
+            }
+            best[start] = {byte + unit + gamma[n - start - 1] + 2, start};
+            copies[start] = {start, 1, start + 1};
+            return;
+        }
         Targets literals;
         literals.add(n, 0);
         // A short end marker takes one of the 255 usable high codes.
@@ -209,8 +225,10 @@ struct Parser {
                         copies[i] = {end.pos, d, next};
                     }
                 }
-                // A run may start in the dictionary, before the mandatory first literal.
-                if (i == start + 1 || !j || src[i - 1] != src[j - 1])
+                // Only distance 1 is seeded. Others need an earlier copy and a literal gap.
+                bool needed = d == 1 ? i == start + 1 || src[i - 1] != src[j - 1]
+                                     : j >= 3 && i >= start + 4 && src[i - 1] != src[j - 1];
+                if (needed)
                     repeat(run, i, repeatLen[length], gamma[length]);
             }
             best[i] = literals.after(i, gamma);
@@ -248,8 +266,8 @@ struct Parser {
     template<class OnCopy>
     Writer encode(OnCopy onCopy) const {
         Writer out{{}, format};
-        // Even a growing stream must start after the preloaded dictionary.
-        if (start) out.peak = start;
+        // Include the initial position so even a growing stream starts at or above DE.
+        out.peak = start;
         std::vector<Copy> trace(n);
         for (int i = start; i < n;) {
             if (best[i].pos > i) {

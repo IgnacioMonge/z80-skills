@@ -58,6 +58,22 @@ void check(const Bytes& input, int eof = 256, int prefix = 0) {
     }
 }
 
+// A rejected batch away from the best dictionary used to end this search at 849 bytes.
+void check_restart() {
+    std::mt19937 rng(116);
+    Bytes tiles(14 * 8);
+    for (auto& v : tiles) v = uint8_t(rng());
+    tramazx::Samples blocks(16);
+    for (auto& block : blocks) {
+        for (int i = 0; i < 12; ++i) {
+            auto first = tiles.begin() + 8 * (rng() % 14);
+            block.insert(block.end(), first, first + 8);
+        }
+    }
+    auto result = tramazx::trainMax(blocks, 48, {false, 2, true});
+    if (result.total > 848) throw std::logic_error("premature end of dictionary search");
+}
+
 int main() {
     for (int n = 1; n <= 13; ++n) {
         Bytes input(n);
@@ -83,5 +99,6 @@ int main() {
         check(input, 2);
         check(input, 2, d);
     }
-    std::cout << "Minimum bit counts verified with and without a dictionary\n";
+    check_restart();
+    std::cout << "Minimum bit counts and dictionary search restart verified\n";
 }

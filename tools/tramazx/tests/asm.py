@@ -42,16 +42,16 @@ def assemble(name, temp, marker=None, short=False):
     return binary.read_bytes()
 
 
-def check(code, raw, packed, delta, dictionary=b""):
+def check(code, raw, packed, delta, dictionary=b"", *, compact=False):
     cpu = Z80Machine()
     end = DEST + len(raw)
     cpu.pc, cpu.sp = ORG, STACK
     cpu.ix, cpu.iy = 0x1234, 0x5678
     cpu.hl, cpu.de = end + delta - len(packed), DEST
+    assert cpu.hl >= DEST
     cpu.memory[:] = b"\xa5" * 65536
     cpu.set_memory_block(ORG, code)
     if dictionary:
-        assert cpu.hl >= DEST
         cpu.set_memory_block(DEST - len(dictionary), dictionary)
     cpu.set_memory_block(cpu.hl, packed)
     cpu.set_memory_block(STACK, STOP.to_bytes(2, "little"))
@@ -65,6 +65,8 @@ def check(code, raw, packed, delta, dictionary=b""):
             break
     assert (cpu.pc, cpu.sp, cpu.hl, cpu.de) == (STOP, STACK + 2, end + delta, end)
     assert (cpu.ix, cpu.iy) == (0x1234, 0x5678)
+    if compact:
+        assert not cpu.f & 1
     # Only the two scratch words below the return address may also change.
     expected[STACK - 4 : STACK] = cpu.memory[STACK - 4 : STACK]
     assert cpu.memory == expected
@@ -106,7 +108,14 @@ def check_dictionary(exe, temp):
                 assert (
                     packed.stat().st_size < 16
                 )  # A real match before the output buffer.
-            check(code, raw, packed.read_bytes(), delta, dictionary)
+            check(
+                code,
+                raw,
+                packed.read_bytes(),
+                delta,
+                dictionary,
+                compact=marker is not None,
+            )
     for bad in (
         ["-f", "--dict", d, a, d],
         ["-f", "--train", "1000", a, a, b],
@@ -145,6 +154,7 @@ def training_costs(exe, temp, files, marker, limit):
                 stream,
                 int(re.search(r"\(delta (\d+)\)", msg)[1]),
                 dictionary,
+                compact=True,
             )
             total += len(stream)
         if "--train" not in mode:
@@ -233,21 +243,90 @@ def check_refinement(exe, temp):
         assert seed.read_bytes() == original and out.read_bytes() == reduced
 
 
-def check_short(exe, temp):
+def check_training_edges(exe, temp):
+    a, b, d, seed = (temp / name for name in ("left", "right", "out.dict", "seed"))
+    # The first literal is mandatory. The three following bytes can all use the seed.
+    a.write_bytes(b"xabc")
+    b.write_bytes(b"yabc")
+    seed.write_bytes(b"abc")
+    train = [exe, "-f", "--dict", seed, "--train-max", "4"]
+    subprocess.run([*train, d, a, b], check=True)
+    assert d.read_bytes() == seed.read_bytes() == b"abc"
+    for path in (temp, temp / "missing" / "out"):
+        # Path errors must precede reading even the first sample.
+        bad = subprocess.run([*train, path, temp / "absent", b], capture_output=True)
+        assert bad.returncode and b"output path" in bad.stderr
+
+    flags = [exe, "-f", "--compact", "2", "--short"]
     code = assemble("tramazx_compact", temp, 2, short=True)
+    # A 32-byte prefix leaves room for all 96 sample bytes in the short window.
+    rng = Random(0)
+    parts = [rng.randbytes(8) for _ in range(12)]
+    files = [temp / f"part{i}" for i in range(4)]
+    for path in files:
+        rng.shuffle(parts)
+        path.write_bytes(b"".join(parts))
+    subprocess.run([*flags, "--train-best", "64", d, *files], check=True)
+    assert len(d.read_bytes()) == 32
+
+    for limit in (200, 80):
+        a.write_bytes(b"a" + bytes(range(limit)))
+        b.write_bytes(b"b" + bytes(range(limit)))
+        for mode in ("--train-best", "--train-max"):
+            subprocess.run([*flags, mode, str(limit), d, a, b], check=True)
+            dictionary = d.read_bytes()
+            if limit == 200:
+                assert 0 < len(dictionary) < limit
+            else:
+                # The combined length exceeds 128, yet the original prefix is valid.
+                assert len(dictionary) == limit
+            for path in (a, b):
+                msg = subprocess.check_output([*flags, "--dict", d, path], text=True)
+                delta = int(re.search(r"\(delta (\d+)\)", msg)[1])
+                check(
+                    code,
+                    path.read_bytes(),
+                    path.with_suffix(".tzc").read_bytes(),
+                    delta,
+                    dictionary,
+                    compact=True,
+                )
+    b.write_bytes(b"x" * 300 + bytes(range(80)))
+    failure = subprocess.run(
+        [*flags, "--train-best", "4", d, a, b], capture_output=True
+    )
+    assert (
+        failure.returncode
+        and b"sample 2" in failure.stderr
+        and b"Elias" in failure.stderr
+    )
+    assert d.read_bytes() == dictionary
+
+
+def check_short(exe, temp):
     source, packed = temp / "input", temp / "input.tzc"
+    for marker, size in ((255, 69), (2, 68)):
+        code = assemble("tramazx_compact", temp, marker, short=True)
+        assert len(code) == size
+        flags = [exe, "-f", "--compact", str(marker)]
+        for raw in (bytes(range(255)), b"X" * 256, NOISE[:128] + NOISE[:80]):
+            source.write_bytes(raw)
+            msg = subprocess.check_output([*flags, "--short", source], text=True)
+            stream = packed.read_bytes()
+            delta = int(re.search(r"\(delta (\d+)\)", msg)[1])
+            check(code, raw, stream, delta, compact=True)
+            subprocess.check_output([*flags, source])
+            assert packed.read_bytes() == stream
     flags = [exe, "-f", "--compact", "2"]
-    for raw in (bytes(range(255)), b"X" * 256, NOISE[:128] + NOISE[:80]):
-        source.write_bytes(raw)
-        msg = subprocess.check_output([*flags, "--short", source], text=True)
-        stream = packed.read_bytes()
-        check(code, raw, stream, int(re.search(r"\(delta (\d+)\)", msg)[1]))
-        subprocess.check_output([*flags, source])
-        assert packed.read_bytes() == stream
-    for raw in (bytes(range(256)), b"X" * 257, NOISE[:129] + NOISE[:80]):
+    for raw, reason in (
+        (bytes(range(256)), b"Elias value exceeds 255"),
+        (b"X" * 257, b"Elias value exceeds 255"),
+        (NOISE[:129] + NOISE[:80], b"distance exceeds 128"),
+    ):
         source.write_bytes(raw)
         result = subprocess.run([*flags, "--short", source], capture_output=True)
         assert result.returncode and b"full Compact reader" in result.stderr
+        assert reason in result.stderr
         assert packed.read_bytes() == stream
     print("Short reader length, distance, stream identity and rejection checks passed")
 
@@ -266,7 +345,7 @@ def main():
             ("dzx0_v2", 68, ["--v2"]),
             ("tramazx_compact", 73, ["--compact", "2"]),
             ("tramazx_compact", 73, ["--compact", "16"]),
-            ("tramazx_compact", 73, ["--compact", "255"]),
+            ("tramazx_compact", 71, ["--compact", "255"]),
         ):
             packed = source.with_suffix(".tzc" if "--compact" in flags else ".zx0")
             code = assemble(name, temp, flags[1] if len(flags) == 2 else None)
@@ -281,7 +360,13 @@ def main():
                 )
                 match = re.search(r"\(delta (\d+)\)", result.stdout)
                 assert match, result.stdout
-                check(code, raw, packed.read_bytes(), int(match[1]))
+                check(
+                    code,
+                    raw,
+                    packed.read_bytes(),
+                    int(match[1]),
+                    compact="--compact" in flags,
+                )
             print(f"{name}: {size} bytes, {len(SAMPLES)} overlap tests passed")
 
         for args_bad in (
@@ -306,6 +391,7 @@ def main():
         check_dictionary(args.compressor, temp)
         check_training(args.compressor, temp)
         check_refinement(args.compressor, temp)
+        check_training_edges(args.compressor, temp)
 
 
 if __name__ == "__main__":

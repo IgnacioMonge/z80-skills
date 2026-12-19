@@ -60,8 +60,8 @@ with `TRAMAZX_END`, `TRAMAZX_SHORT` and `tramazx_compact`, respectively.
 |---|---|---|---:|
 | Default | `z80/dzx0_classic.asm` | `dzx0_classic` | 69 |
 | `--v2` | `z80/dzx0_v2.asm` | `dzx0_v2` | 68 |
-| `--compact N` | `z80/dzx0_classic.asm` with `DEFINE TRAMAZX_END N` | `tramazx_compact` | 73 |
-| `--compact N --short` | Same, also set `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 |
+| `--compact N` | `z80/dzx0_classic.asm` with `DEFINE TRAMAZX_END N` | `tramazx_compact` | 73 (71 for N=255) |
+| `--compact N --short` | Same, also set `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 (68 for N=2) |
 
 This example displays a 6,912-byte screen packed by the first command.
 
@@ -87,8 +87,10 @@ Assemble only the selected reader for each group.
   beyond the return address.
 - **Memory**. Start with disjoint ranges. For forward overlap place the
   stream at `destination + original_size + delta - packed_size` using the
-  delta reported for that specific stream. Check mapping and address wrap.
-  Keep code, stack and other live data clear.
+  delta reported for that specific stream. The current encoder includes any
+  expansion in the margin so the stream starts at or above DE. Compact can
+  report zero. With the 0.11.1 package, check `packed_size <= original_size + delta`
+  before using that buffer. Check mapping, address wrap, code and stack.
 - **Trusted input**. These readers omit bounds checks. Preserve the loader's
   input, output, directory and bank checks. A mismatch can overwrite memory.
 
@@ -135,7 +137,7 @@ pieza:
 - `--short` checks each Elias value (at most 255) and each distance (at most
   `128 × (N − 1)`). It leaves the encoded bytes unchanged. Fail the build
   on rejection. Remove `--short` and `TRAMAZX_SHORT` for that reader to use
-  the 73-byte variant with the same N. Block size alone cannot guarantee
+  the full reader with the same N. Block size alone cannot guarantee
   short-reader compatibility.
 
 ### Fitting the dictionary to available RAM
@@ -156,7 +158,10 @@ shared five-byte sequences cost. It also tries trimming a larger draft using
 the copies the encoder actually chose. It recompresses the samples and picks
 the lowest **dictionary size plus packed bytes** among valid candidates,
 preferring a smaller prefix on ties. With `--short`, a single incompatible
-stream disqualifies that candidate. Training fails if none qualify.
+stream disqualifies that candidate. If the usual candidates fail and the
+largest block plus the limit exceeds the short window, the trainer tries
+a smaller prefix. It reports the sample and reason for the last rejection
+if no candidate qualifies.
 
 For a final build with a tight prefix budget, use `--train-max` in place
 of `--train-best`. The Windows download includes this option starting
@@ -178,7 +183,8 @@ The second command is optional. To try a smaller limit, pass the previous
 dictionary with `--dict` and choose a different output file. Max tries
 cutting bytes from the front to preserve distances relative to `DE` and
 from the interior to remove less useful sections. It compares those cuts
-with the Best result and refines the best candidate.
+with the Best result and refines the best candidate. Max can also start
+from a manual seed when the samples share no usable four-byte sequences.
 Measure the streams again and repack **all** blocks with the chosen dictionary.
 
 Training can take minutes and uses several CPU cores. Save the dictionary
@@ -196,8 +202,8 @@ before claiming resident RAM savings.
 The PC computes costs from the end of the block. It compares literal runs,
 copies of different lengths and chains that reuse the previous distance,
 even for a single byte. It breaks bit-cost ties by using fewer commands.
-Highly repetitive input can take quadratic time. The executable never calls
-another compressor.
+Uniform blocks take linear time to parse. Other highly repetitive inputs
+can take quadratic time. The executable never calls another compressor.
 
 Classic and v2 support distances up to 32,640 bytes. Compact replaces the
 end code 256 with the high code N and shifts every high code at or above N

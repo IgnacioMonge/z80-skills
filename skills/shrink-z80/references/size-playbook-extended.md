@@ -100,8 +100,9 @@ When the target matrix includes Next and policy allows Z80N:
    Classic or `--v2`) without a new prefix. Keep ZX0 for backwards streams.
 2. If the reader can change, try `--compact 2` on small blocks and a larger
    marker on long-distance matches. Compare totals for one N per reader.
-   Use `DEFINE TRAMAZX_END N` on the ZX. Start with 73 B. Use `DEFINE TRAMAZX_SHORT`
-   (69 B) only if **every** block passes `--compact N --short` in the build.
+   Use `DEFINE TRAMAZX_END N` on the ZX (73 B, 71 B for N=255). Use
+   `DEFINE TRAMAZX_SHORT` (69 B, 68 B for N=2) only if **every** block
+   passes `--compact N --short` in the build.
 3. If related blocks share a stable destination, train on the PC with
    `--train <limit> <dict> <samples...>` and repack with `--dict <dict>`.
    For a tighter RAM budget, compare smaller limits using `--train-best`
