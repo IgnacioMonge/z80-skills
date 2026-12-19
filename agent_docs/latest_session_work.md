@@ -2,29 +2,25 @@
 
 ## Verification Handoff
 
-Run from the repository root with the host-approved Python interpreter:
+Run [validation](../README.md#development-and-validation) from the repo root
+with the host-approved Python. Audit and shrink smoke tests run separately
+from pytest. Use `scripts/run_behavior_evals.py --dry-run` for default cases.
+Policy cases are opt-in.
 
-- `python -m pytest -q`: deterministic suite; `pytest.ini` handles collection.
-- `python scripts/validate_skills.py`: all eleven skill definitions.
-- `python skills/audit-z80/scripts/smoke_test.py` and
-  `python skills/shrink-z80/tests/run_smoke.py`: additional analyzer checks.
-- `python scripts/run_behavior_evals.py --dry-run`: default evaluation datasets;
-  see [validation](../README.md#development-and-validation) for optional policy cases and live runs.
+After a release, reinstall from the personal marketplace. Before live runs,
+verify version and hashes with `--check-installed` from a clean checkout.
+The [runner](../scripts/run_behavior_evals.py) also hashes ignored builds under `tools/`.
 
-Regression lessons: compare Python executable identity, not Windows path
-spelling; build tests use `python_for_shell` like production. Preserve
+In build tests, use `python_for_shell` as production does and compare
+executable identity across Windows path spellings. Preserve
 [BridgeZX preparation cancellation](../skills/send-bridgezx/scripts/test_bridgezx_transfer.py),
 [named timing-annotation parsing](../skills/optimize-z80/scripts/test_tstate_estimate.py) and
 [freshness fixtures independent of subprocess duration](../skills/shrink-z80/tests/run_smoke.py).
 
 ## Verified History
 
-On 2026-09-04, installed 0.8.0 passed 71 unit tests, eleven skill definitions,
-manifest consistency and audit/shrink smoke checks. Its 34 routing and four
-evidence cases passed in fresh read-only sessions with the runtime-default model.
-The [baseline](../evals/baseline.json) records the live evaluation results and a later
-five-case routing check on installed 0.8.4 (2026-10-09).
-
-These results do not establish full live coverage for later versions or expanded
-datasets. Raw results/traces stay in ignored `evals/results/`; retain only verified
-summaries in the baseline. [The diary](project_diary.md) retains decision rationale.
+On 2026-09-04, 0.8.0 passed 71 unit tests, all 11 skill validations, manifest
+checks and both smoke suites. The [live baseline](../evals/baseline.json)
+records 34 routing and four evidence cases on 0.8.0 and five routing cases
+on 0.8.4 (2026-10-09). All passed with the runtime-default model. Limit claims
+to the tested versions and cases. See the [diary](project_diary.md) for rationale.

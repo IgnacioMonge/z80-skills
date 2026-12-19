@@ -2,20 +2,16 @@
 
 | Path | Ownership |
 | --- | --- |
-| `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json` | Host manifests; keep versions aligned. |
-| `skills/<name>/` | Each skill owns its `SKILL.md`, `agents/openai.yaml`, progressive references and any analyzers/tests. |
-| [workflow](../skills/workflow/SKILL.md) | Canonical execution policy; load only when invoked or composed. |
-| `scripts/` | Installers, skill validator, disposable-worktree gate, behavior-eval runner and regression tests. |
-| [shrink-agent](../tools/shrink-agent/README.md) | Optional applying optimizer with its own worktree controller and tests. |
-| `evals/` | Routing, evidence and policy datasets; fixtures, schemas and verified historical `baseline.json`. |
-| `pytest.ini` | Repository-wide test collection and local import paths. |
-| `agent_docs/` | Selective project context governed by [AGENTS.md](../AGENTS.md). |
+| `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json` | Host manifests. Keep versions aligned. |
+| `skills/<name>/` | `SKILL.md`, `agents/openai.yaml`, references, safety rules, analyzers and tests. |
+| [workflow](../skills/workflow/SKILL.md) | Canonical execution policy. |
+| [scan_common.py](../skills/shrink-z80/scripts/scan_common.py) | Audit and shrink share traversal, matching, reporting helpers and map/symbol parsing. Rules and reports stay separate. |
+| [tools/tramazx/](../tools/tramazx/README.md) | TramaZX encoder (`tramazx.cpp`, `zx0.hpp`), trainers (`train.hpp`, `refine.hpp`), ASM readers (`z80/`) and tests (`tests/`). |
+| [shrink-agent](../tools/shrink-agent/README.md) | Optional optimizer with its own worktree controller and tests. |
+| `scripts/` | Installers, validation, worktree runner, behavior evaluations and regression tests. |
+| `evals/` | Routing, evidence and policy suites, fixtures and schemas. Raw traces and results go in ignored `results/`, verified summaries in `baseline.json`. |
+| `pytest.ini` | Test collection and local import paths. |
+| `agent_docs/` | On-demand context governed by [AGENTS.md](../AGENTS.md). |
 
-The [README](../README.md) owns installation, usage, the skill catalog and public
-validation instructions. Domain contracts and safety gates stay in their skills.
-`port-spectranext` keeps the external cartridge checkout authoritative; do not
-duplicate its pipeline here.
-
-Audit and shrink own standalone smoke checks in addition to pytest. Live model
-results and traces belong under ignored `evals/results/`, separate from
-deterministic tests; only verified summaries belong in `evals/baseline.json`.
+The [README](../README.md) covers installation, usage, skills and validation.
+Keep the `port-spectranext` build pipeline in the external cartridge checkout.

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The project notes now map TramaZX sources, test dependencies and reader
+  constraints. The release and verification guides link to the canonical
+  commands and keep historical results separate from current checks.
+
 ## [0.11.1] - 2026-12-19
 
 ### Added
