@@ -7,7 +7,7 @@ ensamblador Z80 de **68 a 73 bytes**. El modo predeterminado produce ZX0
 Classic v1 hacia delante. **Compact usa otro final de bloque** y requiere su
 propio lector. Ningún modo añade cabecera.
 
-[Descargar TramaZX para Windows con fuentes Z80 y pruebas](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.10.0/TramaZX-PC-Z80.zip)
+[Descargar TramaZX para Windows con fuentes Z80 y pruebas](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.11.0/TramaZX-PC-Z80.zip)
 
 ## Cuándo utilizarlo frente a ZX0
 
@@ -143,6 +143,34 @@ pieza:
   variante de 73 bytes con el mismo N. El tamaño del bloque por sí solo
   no garantiza que el lector corto sirva.
 
+### Ajustar el diccionario a la RAM disponible
+
+Usa `--train` para iterar rápido. Si tienes poco espacio, indica las opciones
+del lector **antes** de `--train-best`. Admite el mismo límite de 4 a 32.512
+bytes, salida y muestras que `--train`. Incluye una vez cada bloque único
+que vayas a almacenar. Si tienes 768 bytes justo antes del búfer, prueba
+estas órdenes y repite la segunda para las demás piezas.
+
+```powershell
+.\tramazx.exe --compact 17 --short --train-best 768 small.dict rey.bin dama.bin torre.bin
+.\tramazx.exe --compact 17 --short --dict small.dict rey.bin rey-small.tzc
+```
+
+El PC compara el diccionario rápido con alternativas que valoran los bits
+que cuesta codificar cada secuencia compartida de cinco bytes. También prueba
+a recortar un borrador mayor según las copias que ha elegido el compresor.
+Recomprime las muestras y elige el menor **total de diccionario más datos
+comprimidos** entre los candidatos válidos. En caso de empate prefiere el
+diccionario menor. Con `--short`, un solo flujo incompatible descarta ese
+candidato. Si ninguno sirve, el entrenamiento falla.
+
+La búsqueda adicional consume tiempo en el PC. Se mantienen el ASM, la pila
+y el búfer de salida. Compara los totales que imprime para varios límites.
+La búsqueda es heurística y algún bloque puede crecer o tardar más. Mide
+aparte el relleno de páginas y la peor latencia. Un prefijo menor ahorra
+espacio donde está alojado. Comprueba el mapa antes de atribuir ese ahorro
+a la RAM residente.
+
 ## Cómo comprime
 
 El PC calcula costes desde el final del bloque. Compara tramos literales,
@@ -200,6 +228,23 @@ sube un 0,92 % a 27.465.850 T-estados. Es una medición de ese montaje en
 emulación, sin E/S ni contención. No equivale al tiempo de una partida ni a
 una prueba en hardware físico.
 
+### Presupuesto de diccionario para las mismas 240 imágenes
+
+La prueba del PC mantiene Compact 17 y el lector de 69 bytes. La distribución
+incluye fondo, coordenadas y relleno de páginas. El diccionario se almacena
+aparte. Los tiempos cuentan una descompresión por imagen en CPU emulada.
+
+| Entrenamiento | Diccionario (B) | Flujos (B) | Distribución (B) | T-estados totales | Imagen más lenta |
+|---|---:|---:|---:|---:|---:|
+| `--train` | 1.000 | 41.387 | 64.998 | 8.791.773 | 51.234 |
+| `--train-best` | 1.000 | 40.688 | 64.429 | 8.841.520 | 52.484 |
+| `--train-best` | 768 | 41.303 | 64.986 | 8.828.699 | 51.419 |
+
+Con 768 bytes, el prefijo ocupa **232 bytes menos** que en el tercer montaje.
+El conjunto de flujos ahorra 84 bytes, aunque 99 crecen. Esta prueba mide
+la compresión y el encaje en páginas. Para conocer el efecto en la RAM
+residente, la página de arranque y el NEX final hay que volver a enlazar.
+
 ## Compilar y comprobar
 
 Desde esta carpeta con GCC y C++17 en Windows. Solo las pruebas de emulación
@@ -233,10 +278,9 @@ y `build/nex/board3d/assets/`. Sustituye las rutas por las tuyas.
 Sin `--reference` se usan solo los flujos ZX0 incluidos en la compilación.
 La prueba adapta en memoria los tres lectores del juego, comprueba las
 salidas y registra tamaños, ciclos y la huella SHA-256 de cada entrada.
-También entrena el diccionario y comprueba las 240 piezas con el lector corto.
-La columna `piece_bytes_with_dict` mide solo el flujo de cada pieza. La prueba
-verifica que los recursos caben en cuatro bancos. Para medir el NEX completo
-hay que volver a enlazar el juego.
+Comprueba las 240 piezas con el lector corto y las tres configuraciones de
+diccionario anteriores, incluido el límite de cuatro bancos. Las columnas
+`piece_bytes_*` excluyen el diccionario.
 
 El código del PC usa la licencia MIT del repositorio. Los lectores derivados
 de ZX0 de Einar Saukas y Urusergi conservan la

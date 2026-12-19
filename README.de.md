@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-2F855A)
+![Version 0.11.0](https://img.shields.io/badge/version-0.11.0-2F855A)
 ![Lizenz MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Skills 11](https://img.shields.io/badge/skills-11-informational)
 ![Hosts](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -13,7 +13,7 @@ ZX-Spectrum-Next-Software in Assembler, C oder gemischt mit z88dk oder SDCC.
 Alle vier unterstützten Hosts — Codex, Claude Code, Gemini / Antigravity und
 Grok Build — greifen auf denselben lokalen Checkout zu.
 
-Das Bundle (`0.10.0`) enthält elf Skills: einen portablen adaptiven `workflow`,
+Das Bundle (`0.11.0`) enthält elf Skills: einen portablen adaptiven `workflow`,
 einen schlanken Z80-Router, acht Engineering-Spezialisten und abgesicherte
 BridgeZX-Übertragung. Zusätzlich liegt das optionale, unbeaufsichtigte
 Größenoptimierungstool [`shrink-agent`](tools/shrink-agent/README.de.md) bei.
@@ -243,7 +243,7 @@ codex plugin add z80-skills@personal
 `route-z80`, `shrink-z80`, `optimize-z80` und `audit-z80` stellen die Modi
 `version` und `changelog` über `scripts/bundle_info.py` bereit. Der Aufruf
 `route-z80 version` bzw. `route-z80 changelog` zeigt installierte Version
-(`0.10.0`), Git-Stand (sofern vorhanden) und aktuelle Einträge aus
+(`0.11.0`), Git-Stand (sofern vorhanden) und aktuelle Einträge aus
 [`CHANGELOG.md`](CHANGELOG.md), ohne Spezialisten zu laden.
 
 ## Verwendung
@@ -360,6 +360,7 @@ von ZX0/Salvador, TramaZX, ZX1, ZX2, Exomizer 3 und UPKR für diese Daten zu ver
 
 [TramaZX](tools/tramazx/README.md) komprimiert auf dem PC und entpackt in
 Z80-Assembler. Die Anleitung erklärt, wann ZX0, Compact oder ein gemeinsames Wörterbuch sinnvoll ist.
+Für ein kleineres gemeinsames Wörterbuch teste `--train-best` mit einem niedrigeren Byte-Limit.
 
 ### Mehrzieloptimierung
 
@@ -493,7 +494,7 @@ oder `[agent]`-Konfiguration) sowie Budgetdeckel `--max-usd` (Standard `$2`).
   unter `evals/results/` bleiben git-ignoriert.
 - `agent_docs/`: selektiver Projektkontext nach [AGENTS.md](AGENTS.md).
 - `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json`:
-  abgeglichene Host-Manifeste mit Version `0.10.0`.
+  abgeglichene Host-Manifeste mit Version `0.11.0`.
 
 Siehe [Repository-Karte](agent_docs/project_structure.md) und
 [CHANGELOG.md](CHANGELOG.md).

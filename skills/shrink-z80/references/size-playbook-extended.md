@@ -104,6 +104,10 @@ When the target matrix includes Next and policy allows Z80N:
    (69 B) only if **every** block passes `--compact N --short` in the build.
 3. If related blocks share a stable destination, train on the PC with
    `--train <limit> <dict> <samples...>` and repack with `--dict <dict>`.
+   For a tighter RAM budget, compare smaller limits using `--train-best`
+   with the reader flags first (e.g. `--compact 17 --short --train-best`).
+   It scores the dictionary plus all packed samples. Repack every dependent
+   block after a change. Check padding, overlap and the largest block again.
    Prove the exact prefix stays mapped through `DE-1` for every call.
    Charge its storage once per copy and report its live RAM separately.
 4. Verify each block with its actual ASM reader, including delta, end pointers,

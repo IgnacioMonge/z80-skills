@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+### Added
+
+- [TramaZX](tools/tramazx/README.md) adds `--train-best` on the PC. It
+  compares packed samples plus the shared dictionary within a byte limit.
+  With `--short`, all samples must fit the 69-byte Compact reader. Existing
+  Z80 readers, streams and the fast `--train` command remain compatible.
+- `shrink-z80` and the English and Spanish guides explain how to reduce the
+  dictionary budget. The optional 293-block benchmark compares storage,
+  overlap margins and emulated decode time for 240 images with each prefix.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added
@@ -335,6 +347,7 @@
   and reject an invalid supplied root without silently selecting another client.
 - Audit reports place findings before profile details outside preflight mode.
 
-[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.10.0...main
+[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.11.0...main
+[0.11.0]: https://github.com/IgnacioMonge/z80-skills/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/IgnacioMonge/z80-skills/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/IgnacioMonge/z80-skills/releases/tag/v0.9.0

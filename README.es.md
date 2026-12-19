@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![Versión 0.10.0](https://img.shields.io/badge/version-0.10.0-2F855A)
+![Versión 0.11.0](https://img.shields.io/badge/version-0.11.0-2F855A)
 ![Licencia MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Skills 11](https://img.shields.io/badge/skills-11-informational)
 ![Hosts](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -13,7 +13,7 @@ Spectrum Next escrito en ensamblador, C o ambos con z88dk o SDCC. Los cuatro
 hosts compatibles — Codex, Claude Code, Gemini / Antigravity y Grok Build — se
 ejecutan desde un único checkout compartido.
 
-El paquete (`0.10.0`) incluye once skills: un `workflow` adaptativo y portable, un
+El paquete (`0.11.0`) incluye once skills: un `workflow` adaptativo y portable, un
 selector Z80 ligero, ocho especialistas de ingeniería y envío protegido mediante
 BridgeZX. También incluye una herramienta opcional de reducción de tamaño
 desatendida, [`shrink-agent`](tools/shrink-agent/README.es.md).
@@ -243,7 +243,7 @@ Abre una tarea o sesión nueva en cada host para recargar los metadatos.
 `route-z80`, `shrink-z80`, `optimize-z80` y `audit-z80` exponen los modos
 `version` y `changelog` respaldados por `scripts/bundle_info.py`. Ejecutar
 `route-z80 version` o `route-z80 changelog` muestra la versión instalada
-(`0.10.0`), la revisión git (si existe) y las últimas entradas de
+(`0.11.0`), la revisión git (si existe) y las últimas entradas de
 [`CHANGELOG.md`](CHANGELOG.md) sin cargar especialistas.
 
 ## Uso
@@ -361,6 +361,7 @@ descomprimir con ZX0/Salvador, TramaZX, ZX1, ZX2, Exomizer 3 y UPKR.
 
 [TramaZX](tools/tramazx/README.es.md) comprime en el PC y descomprime en
 ASM Z80. La guía explica cuándo conservar ZX0, usar Compact o compartir un diccionario.
+Para reducir el diccionario compartido, prueba `--train-best` con un límite de bytes menor.
 
 ### Optimización multiobjetivo
 
@@ -498,7 +499,7 @@ ejecuta el censo primero y pide confirmación antes de lanzarlo.
   `evals/results/` permanecen ignorados.
 - `agent_docs/`: contexto selectivo regido por [AGENTS.md](AGENTS.md).
 - `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json`:
-  manifiestos de host alineados en la versión `0.10.0`.
+  manifiestos de host alineados en la versión `0.11.0`.
 
 Consulta el [mapa del repositorio](agent_docs/project_structure.md) y
 [CHANGELOG.md](CHANGELOG.md).

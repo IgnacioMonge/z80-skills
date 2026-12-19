@@ -65,6 +65,11 @@ struct Copy {
     int end = 0, distance = 1, repeat = 0;
 };
 
+struct ShortReaderError : std::runtime_error {
+    ShortReaderError() : std::runtime_error(
+        "stream requires the full Compact reader (omit --short and TRAMAZX_SHORT)") {}
+};
+
 struct Writer {
     Bytes data;
     Format format;
@@ -83,7 +88,7 @@ struct Writer {
     void elias(int value, bool high = false, bool backtrack = false) {
         // A remapped distance is above the marker. Only EOF may equal it.
         if (format.shortReader && (value > 255 || (high && value > format.eof)))
-            throw std::runtime_error("stream requires the full Compact reader (omit --short and TRAMAZX_SHORT)");
+            throw ShortReaderError();
         int top = 1;
         while (top * 2 <= value) top *= 2;
         for (int b = top / 2; b; b >>= 1) {
@@ -239,7 +244,9 @@ struct Parser {
         }
     }
 
-    Writer encode() const {
+    // Let the dictionary trainer observe the chosen copies, including repeats.
+    template<class OnCopy>
+    Writer encode(OnCopy onCopy) const {
         Writer out{{}, format};
         // Even a growing stream must start after the preloaded dictionary.
         if (start) out.peak = start;
@@ -251,13 +258,18 @@ struct Parser {
                 if (i == n) break;
             }
             Copy c = copies[i];
-            if (i != start) out.copy(c.distance, i, c.end);
+            int distance = c.distance;
+            if (i != start) {
+                onCopy(i, c.end, distance);
+                out.copy(distance, i, c.end);
+            }
             i = c.end;
-            if (c.repeat) traceRepeats(c.distance, c.repeat, trace);
+            if (c.repeat) traceRepeats(distance, c.repeat, trace);
             while (c.repeat) {
                 out.literals(src, i, c.repeat);
                 i = c.repeat;
                 c = trace[i];
+                onCopy(i, c.end, distance);
                 out.copy(0, i, c.end);
                 i = c.end;
             }
@@ -271,5 +283,7 @@ struct Parser {
             throw std::logic_error("inconsistent ZX0 parse");
         return out;
     }
+
+    Writer encode() const { return encode([](int, int, int) {}); }
 };
 } // namespace tramazx

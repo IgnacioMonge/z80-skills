@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![Версия 0.10.0](https://img.shields.io/badge/version-0.10.0-2F855A)
+![Версия 0.11.0](https://img.shields.io/badge/version-0.11.0-2F855A)
 ![Лицензия MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Skills 11](https://img.shields.io/badge/skills-11-informational)
 ![Хосты](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -13,7 +13,7 @@ Spectrum и ZX Spectrum Next на ассемблере, C или их сочет
 Все четыре поддерживаемых хоста — Codex, Claude Code, Gemini / Antigravity и
 Grok Build — работают из одного общего локального репозитория.
 
-Пакет (`0.10.0`) объединяет одиннадцать skills: переносимый адаптивный
+Пакет (`0.11.0`) объединяет одиннадцать skills: переносимый адаптивный
 `workflow`, компактный маршрутизатор Z80, восемь профильных инженеров и
 защищённую передачу файлов через BridgeZX. Также в состав входит опциональный
 автономный оптимизатор размера [`shrink-agent`](tools/shrink-agent/README.ru.md).
@@ -236,7 +236,7 @@ codex plugin add z80-skills@personal
 
 `route-z80`, `shrink-z80`, `optimize-z80` и `audit-z80` поддерживают режимы
 `version` и `changelog` через `scripts/bundle_info.py`. Вызов `route-z80 version`
-или `route-z80 changelog` показывает установленную версию (`0.10.0`), ревизию
+или `route-z80 changelog` показывает установленную версию (`0.11.0`), ревизию
 git (если есть) и последние записи [`CHANGELOG.md`](CHANGELOG.md) без загрузки
 специалистов.
 
@@ -354,6 +354,7 @@ ISR. Сначала найди виновника одной различающ�
 
 [TramaZX](tools/tramazx/README.md) сжимает данные на ПК и распаковывает их
 на ассемблере Z80. В руководстве описано, когда оставить ZX0, выбрать Compact или использовать общий словарь.
+Чтобы уменьшить общий словарь, попробуйте `--train-best` с меньшим лимитом байтов.
 
 ### Многокритериальная оптимизация
 
@@ -485,7 +486,7 @@ Heavy сопоставляет роли `explorer`, `executor` и `verifier` с 
   `evals/results/` игнорируются git.
 - `agent_docs/`: выборочный контекст проекта по правилам [AGENTS.md](AGENTS.md).
 - `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json`: единые
-  манифесты версии `0.10.0`.
+  манифесты версии `0.11.0`.
 
 См. [карту репозитория](agent_docs/project_structure.md) и
 [CHANGELOG.md](CHANGELOG.md).

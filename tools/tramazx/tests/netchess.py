@@ -98,15 +98,21 @@ def pack_compact(compressor, source, marker, *flags):
     return output.read_bytes(), int(re.search(r"\(delta (\d+)\)", msg)[1])
 
 
-def check_pieces(work, compressor, rows, prefix):
+def check_pieces(work, compressor, rows, prefix, code, limit, profile):
     sources = [work / f"new_3D_{row['index']}.bin" for row in rows]
     path = work / "pieces.dict"
+    train = (
+        ["--train"]
+        if profile == "with_dict"
+        else ["--compact", "17", "--short", "--train-best"]
+    )
     # Relative sample names keep the Windows command line below its size limit.
     subprocess.run(
         [
             compressor.resolve(),
-            "--train",
-            "1000",
+            "-f",
+            *train,
+            str(limit),
             path.name,
             *(p.name for p in sources),
         ],
@@ -114,20 +120,35 @@ def check_pieces(work, compressor, rows, prefix):
         check=True,
     )
     dictionary = path.read_bytes()
-    code = assemble("tramazx_compact", work, 17, short=True)
-    assert 0 < len(dictionary) <= 1000 and len(code) == 69
+    assert 0 < len(dictionary) <= limit and len(code) == 69
     sizes = []
+    ticks = 0
     for row, source in zip(rows, sources):
         raw = source.read_bytes()
         assert len(raw) <= 1024
         packed, delta = pack_compact(compressor, source, 17, "--short", "--dict", path)
-        check(code, raw, packed, delta, dictionary)
-        row["piece_bytes_with_dict"] = len(packed)
+        cycles = check(code, raw, packed, delta, dictionary)
+        row[f"piece_bytes_{profile}"] = len(packed)
+        row[f"piece_tstates_{profile}"] = cycles
+        row[f"piece_delta_{profile}"] = delta
+        ticks += cycles
         sizes.append(len(packed))
     # The kernel stores the dictionary separately from the four asset banks.
     total = layout_size(prefix, sizes)
     assert len(sizes) == 240 and total <= 4 * 16384
-    print("3D Compact 17", sum(sizes), "bytes, including pages and prefix", total)
+    print(
+        "3D Compact 17",
+        profile,
+        "dictionary",
+        len(dictionary),
+        "streams",
+        sum(sizes),
+        "including pages and prefix",
+        total,
+        "T-states",
+        ticks,
+    )
+    return len(dictionary) + sum(sizes)
 
 
 def check_layouts(root, assets, codec, compare):
@@ -300,11 +321,21 @@ def main(root, compressor, reference, csv_path):
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         prefix = check_layouts(root, assets, codec, compare)
-        check_pieces(work, compressor, [r for r in rows if r["group"] == "3D"], prefix)
+        pieces = [r for r in rows if r["group"] == "3D"]
+        code = assemble("tramazx_compact", work, 17, short=True)
+        costs = [
+            check_pieces(work, compressor, pieces, prefix, code, limit, profile)
+            for limit, profile in (
+                (1000, "with_dict"),
+                (1000, "best_1000"),
+                (768, "best_768"),
+            )
+        ]
+        assert max(costs[1:]) < costs[0], costs
     assert len(rows) == 293
     report("Total", rows)
     with csv_path.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames=[*rows[0], "piece_bytes_with_dict"])
+        writer = csv.DictWriter(output, fieldnames=list(pieces[0]))
         writer.writeheader()
         writer.writerows(rows)
 

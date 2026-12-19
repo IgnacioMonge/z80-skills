@@ -6,7 +6,7 @@ TramaZX compresses on the PC. The ZX needs just **68 to 73 bytes of Z80
 assembly**. The default output is forward ZX0 Classic v1. **Compact changes
 the end marker** and needs the matching reader. All streams are headerless.
 
-[Download TramaZX for Windows with Z80 sources and tests](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.10.0/TramaZX-PC-Z80.zip)
+[Download TramaZX for Windows with Z80 sources and tests](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.11.0/TramaZX-PC-Z80.zip)
 
 ## When to use TramaZX or original ZX0
 
@@ -138,6 +138,32 @@ pieza:
   the 73-byte variant with the same N. Block size alone cannot guarantee
   short-reader compatibility.
 
+### Fitting the dictionary to available RAM
+
+Use `--train` for fast iteration. For a tighter budget, put the intended
+reader options **before** `--train-best`. Pass the same 4–32,512 byte limit,
+output and sample list as for `--train`. Train on each unique stored block
+once. For example, with 768 bytes available immediately before the buffer,
+run the following commands and repeat the second for every other piece.
+
+```powershell
+.\tramazx.exe --compact 17 --short --train-best 768 small.dict rey.bin dama.bin torre.bin
+.\tramazx.exe --compact 17 --short --dict small.dict rey.bin rey-small.tzc
+```
+
+The PC compares the fast dictionary with candidates based on how many bits
+shared five-byte sequences cost. It also tries trimming a larger draft using
+the copies the encoder actually chose. It recompresses the samples and picks
+the lowest **dictionary size plus packed bytes** among valid candidates,
+preferring a smaller prefix on ties. With `--short`, a single incompatible
+stream disqualifies that candidate. Training fails if none qualify.
+
+The extra searches take PC time. The ASM, stack and output buffer stay the
+same. Compare the printed totals for several limits. The search is heuristic,
+and individual blocks can grow or take longer. Check page padding and the
+worst decode time separately. A smaller mapped prefix saves space only where
+that prefix lives. Recheck the memory map before claiming resident RAM savings.
+
 ## How compression works
 
 The PC computes costs from the end of the block. It compares literal runs,
@@ -195,6 +221,23 @@ from 13 to 12 banks, saving **16,384 bytes**. Aggregate decode time rose
 excludes I/O and contention. Gameplay timing and physical hardware remain
 separate checks.
 
+### Dictionary budget on the same 240 images
+
+The PC benchmark holds Compact 17 and the 69-byte reader fixed. The layout
+includes the background, coordinates and page padding. The dictionary lives
+separately. Times count one decode per image in CPU emulation.
+
+| Training | Dictionary (B) | Streams (B) | Layout (B) | Total T-states | Slowest image |
+|---|---:|---:|---:|---:|---:|
+| `--train` | 1,000 | 41,387 | 64,998 | 8,791,773 | 51,234 |
+| `--train-best` | 1,000 | 40,688 | 64,429 | 8,841,520 | 52,484 |
+| `--train-best` | 768 | 41,303 | 64,986 | 8,828,699 | 51,419 |
+
+At 768 bytes the prefix needs **232 fewer bytes** than in the third build.
+The streams shrink by 84 bytes overall, though 99 of them grow. This test
+measures the compression and layout only. The effect on resident RAM, the
+boot page and the final NEX requires a separate linked build.
+
 ## Build and verify
 
 Run from this directory with GCC and C++17 on Windows. Only the emulation
@@ -226,10 +269,9 @@ sources and original ZX0 build products at `5ec7c0e6`. It reads
 
 Omit `--reference` to use only the embedded ZX0 streams. The test adapts
 the game's three readers in memory, checks their output and records sizes,
-cycles and the SHA-256 of each input. It also trains the dictionary and
-verifies all 240 pieces with the short reader. The `piece_bytes_with_dict`
-column counts just the stream for each piece. The test checks that the
-assets fit in four banks. Measuring the full NEX requires relinking the game.
+cycles and the SHA-256 of each input. For all 240 pieces it checks the
+three dictionary configurations above with the short reader and verifies
+the four-bank limit. The `piece_bytes_*` columns exclude the dictionary.
 
 The PC code uses the repository's MIT license. The Z80 readers derived from
 ZX0 by Einar Saukas and Urusergi retain the

@@ -58,6 +58,7 @@ def check(code, raw, packed, delta, dictionary=b""):
     expected = bytearray(cpu.memory)
     expected[DEST:end] = raw
     cpu.set_breakpoint(STOP)
+    cpu.ticks_to_stop = budget = 10_000_000
     for _ in range(30):
         cpu.run()
         if cpu.pc == STOP:
@@ -67,6 +68,7 @@ def check(code, raw, packed, delta, dictionary=b""):
     # Only the two scratch words below the return address may also change.
     expected[STACK - 4 : STACK] = cpu.memory[STACK - 4 : STACK]
     assert cpu.memory == expected
+    return budget - cpu.ticks_to_stop
 
 
 def check_dictionary(exe, temp):
@@ -116,6 +118,69 @@ def check_dictionary(exe, temp):
     print(
         "Dictionary training, boundary matches, overlap and 69-byte short reader passed"
     )
+
+
+def check_training(exe, temp):
+    # Small independent tiles share runs and noisy details at different offsets.
+    files = [temp / f"tile{i}" for i in range(8)]
+    for i, path in enumerate(files):
+        path.write_bytes(
+            bytes([i]) + NOISE[i : i + 48] + bytes(20) + NOISE[96 + i : 144 + i]
+        )
+    d, out = temp / "trained", temp / "tile.tzc"
+    flags = ["--compact", "17", "--short"]
+    code = assemble("tramazx_compact", temp, 17, short=True)
+    costs = []
+    for mode in (["--train"], [*flags, "--train-best"]):
+        train = [exe, "-f", *mode, "64", d]
+        report = subprocess.check_output([*train, *files], text=True)
+        dictionary = d.read_bytes()
+        assert 4 <= len(dictionary) <= 64
+        subprocess.run([*train, *reversed(files)], check=True)
+        assert dictionary == d.read_bytes()
+        total = len(dictionary)
+        for path in files:
+            msg = subprocess.check_output(
+                [exe, "-f", *flags, "--dict", d, path, out], text=True
+            )
+            stream = out.read_bytes()
+            check(
+                code,
+                path.read_bytes(),
+                stream,
+                int(re.search(r"\(delta (\d+)\)", msg)[1]),
+                dictionary,
+            )
+            total += len(stream)
+        if "--train-best" in mode:
+            assert (
+                f"Packed samples: {total - len(dictionary)} bytes ({total} with dictionary)"
+                in report
+            )
+        costs.append(total)
+    assert costs[1] < costs[0], costs
+    # The only common non-flat word has four bytes. Keep the fast candidate.
+    a, b = files[:2]
+    a.write_bytes(b"a1234")
+    b.write_bytes(b"b1234")
+    for opts in ([], ["--v2"], ["--compact", "2"]):
+        subprocess.run([exe, "-f", *opts, "--train-best", "4", d, a, b], check=True)
+        assert d.read_bytes() == b"1234"
+    a.write_bytes(b"x" * 300 + b"1234")
+    for bad in (
+        [*flags, "--train-best", "4", d, a, b],
+        ["--short", "--train-best", "4", d, a, b],
+        ["--train-best", "4", a, a, b],
+        ["--train-best", "4", d, a],
+        ["--train-best", "3", d, a, b],
+    ):
+        assert subprocess.run([exe, "-f", *bad], capture_output=True).returncode
+        assert d.read_bytes() == b"1234" and a.read_bytes() == b"x" * 300 + b"1234"
+    a.write_bytes(bytes(65535))
+    full = [exe, "-f", "--train-best", "4", d, a, b]
+    assert subprocess.run(full, capture_output=True).returncode
+    assert d.read_bytes() == b"1234"
+    print("Dictionary cost including prefix", costs)
 
 
 def check_short(exe, temp):
@@ -189,6 +254,7 @@ def main():
             assert result.returncode != 0
         check_short(args.compressor, temp)
         check_dictionary(args.compressor, temp)
+        check_training(args.compressor, temp)
 
 
 if __name__ == "__main__":
