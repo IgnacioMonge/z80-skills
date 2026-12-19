@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![版本 0.11.0](https://img.shields.io/badge/version-0.11.0-2F855A)
+![版本 0.11.1](https://img.shields.io/badge/version-0.11.1-2F855A)
 ![许可证 MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Skills 11](https://img.shields.io/badge/skills-11-informational)
 ![宿主](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -12,7 +12,7 @@
 ZX Spectrum Next 汇编、C 及混合工程。四个受支持宿主 —— Codex、Claude Code、
 Gemini / Antigravity 与 Grok Build —— 均直接共用同一份本地仓库。
 
-套件（`0.11.0`）包含 11 个 skill：可移植的自适应控制平面 `workflow`、轻量 Z80
+套件（`0.11.1`）包含 11 个 skill：可移植的自适应控制平面 `workflow`、轻量 Z80
 路由器、8 位工程专家以及受保护的 BridgeZX 传输。此外还包含可选的无值守体积
 精简工具 [`shrink-agent`](tools/shrink-agent/README.zh-CN.md)。
 
@@ -226,7 +226,7 @@ codex plugin add z80-skills@personal
 
 `route-z80`、`shrink-z80`、`optimize-z80` 与 `audit-z80` 均支持由
 `scripts/bundle_info.py` 提供的 `version` 和 `changelog` 模式。运行
-`route-z80 version` 或 `route-z80 changelog` 可直接查看当前版本（`0.11.0`）、
+`route-z80 version` 或 `route-z80 changelog` 可直接查看当前版本（`0.11.1`）、
 git 提交状态及 [`CHANGELOG.md`](CHANGELOG.md) 最新条目，不加载任何专家手册。
 
 ## 使用示例
@@ -343,6 +343,7 @@ Exomizer 3 与 UPKR 在这些资源上的净节省与解压峰值 RAM。
 [TramaZX](tools/tramazx/README.md) 在 PC 上压缩，用 Z80 汇编代码解压。
 指南说明何时保留 ZX0、改用 Compact 或使用共享字典。
 如需缩小共享字典，请降低字节数上限并尝试 `--train-best`。
+对于最终素材，可尝试耗时更长的 `--train-max` 搜索，并通过 `--dict` 复用之前的字典。
 
 ### 多目标优化
 
@@ -463,7 +464,7 @@ Exomizer 3 与 UPKR 在这些资源上的净节省与解压峰值 RAM。
 - `evals/`：路由、证据与策略评测数据集及夹具；结果写入被 git 忽略的 `evals/results/`。
 - `agent_docs/`：受 [AGENTS.md](AGENTS.md) 约束的选择性项目上下文。
 - `.codex-plugin/plugin.json`、`plugin.json`、`gemini-extension.json`：版本均对齐
-  为 `0.11.0` 的宿主清单文件。
+  为 `0.11.1` 的宿主清单文件。
 
 详见[仓库结构图](agent_docs/project_structure.md)与 [CHANGELOG.md](CHANGELOG.md)。
 

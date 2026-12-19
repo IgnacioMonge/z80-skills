@@ -1,4 +1,4 @@
-#include "train.hpp"
+#include "refine.hpp"
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -49,21 +49,30 @@ int main(int argc, char** argv) try {
         else if (arg == "--short") format.shortReader = true;
         else if (arg == "--compact" && !format.v2 && format.eof == 256 && i + 1 < argc)
             format.eof = number(argv[++i], 2, 255);
-        else if ((arg == "--train" || arg == "--train-best") && i + 4 < argc && dictionary.empty()) {
+        else if ((arg == "--train" || arg == "--train-best" || arg == "--train-max") &&
+                 i + 4 < argc && (dictionary.empty() || arg == "--train-max")) {
             if (format.shortReader && format.eof == 256) break;
             if (arg == "--train" && (format.v2 || format.eof != 256)) break;
             int limit = number(argv[++i], 4, 32512);
             fs::path output = argv[++i];
             bool exists = fs::exists(output);
             if (exists && !force) throw std::runtime_error("output exists (use -f to replace it)");
+            Bytes seed;
+            if (!dictionary.empty()) {
+                if (exists && fs::equivalent(output, dictionary))
+                    throw std::runtime_error("dictionary equals output");
+                appendFile(seed, dictionary, format.window());
+            }
             Samples blocks;
             while (++i < argc) {
                 if (exists && fs::equivalent(output, argv[i]))
                     throw std::runtime_error("training input equals output");
                 appendFile(blocks.emplace_back(), argv[i], 65535);
             }
-            auto result = arg == "--train-best" ? trainBest(blocks, limit, format)
-                                                : TrainingResult{train(blocks, limit), 0};
+            TrainingResult result;
+            if (arg == "--train") result = {train(blocks, limit), 0};
+            else if (arg == "--train-best") result = trainBest(blocks, limit, format);
+            else result = trainMax(blocks, limit, format, seed);
             save(output, result.dictionary);
             auto size = result.dictionary.size();
             std::cout << "Dictionary: " << size << " bytes from " << blocks.size() << " blocks\n";
@@ -76,7 +85,8 @@ int main(int argc, char** argv) try {
     if (i == argc || argc - i > 2 || argv[i][0] == '-' || (format.shortReader && format.eof == 256)) {
         std::cerr << "Usage: tramazx [-f] [--v2 | --compact N [--short]] [--dict file] input [output]\n"
                      "       tramazx [-f] --train max_bytes output sample1 sample2 [...]\n"
-                     "       tramazx [-f] [--v2 | --compact N [--short]] --train-best max_bytes output sample1 sample2 [...]\n";
+                     "       tramazx [-f] [--v2 | --compact N [--short]] --train-best max_bytes output sample1 sample2 [...]\n"
+                     "       tramazx [-f] [--v2 | --compact N [--short]] [--dict seed] --train-max max_bytes output sample1 sample2 [...]\n";
         return 1;
     }
     fs::path input = argv[i];

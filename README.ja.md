@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![バージョン 0.11.0](https://img.shields.io/badge/version-0.11.0-2F855A)
+![バージョン 0.11.1](https://img.shields.io/badge/version-0.11.1-2F855A)
 ![ライセンス MIT](https://img.shields.io/badge/license-MIT-blue)
 ![スキル 11](https://img.shields.io/badge/skills-11-informational)
 ![ホスト](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -13,7 +13,7 @@ ZX Spectrum / ZX Spectrum Next 向けソフト）に対応するエージェン�
 対応する 4 つのホスト — Codex、Claude Code、Gemini / Antigravity、Grok Build —
 すべてを 1 つの共有チェックアウトから利用できます。
 
-本バンドル（`0.11.0`）には 11 個のスキルを収録しています：移植可能な適応型制御
+本バンドル（`0.11.1`）には 11 個のスキルを収録しています：移植可能な適応型制御
 `workflow`、軽量な Z80 ルーター、8 つの専門エンジニアスキル、そして安全機構付き
 BridgeZX 転送。さらに、自律型サイズ削減ツール
 [`shrink-agent`](tools/shrink-agent/README.ja.md)（任意）も同梱しています。
@@ -237,7 +237,7 @@ codex plugin add z80-skills@personal
 `route-z80`・`shrink-z80`・`optimize-z80`・`audit-z80` は
 `scripts/bundle_info.py` をバックエンドとする `version` / `changelog` モードを
 備えています。`route-z80 version` または `route-z80 changelog` で専門スキルを
-読み込まずに現在バージョン（`0.11.0`）、git 状態、[`CHANGELOG.md`](CHANGELOG.md)
+読み込まずに現在バージョン（`0.11.1`）、git 状態、[`CHANGELOG.md`](CHANGELOG.md)
 の最新項目を確認できます。
 
 ## 使い方
@@ -355,6 +355,7 @@ Exomizer 3・UPKR の正味削減量と展開時のピーク RAM 使用量を比
 [TramaZX](tools/tramazx/README.md) は PC で圧縮し、Z80 アセンブリで展開します。
 ガイドでは、ZX0 を使い続ける場合と、Compact や共有辞書が適する場合を解説します。
 共有辞書を小さくするには、バイト数の上限を下げて `--train-best` を試してください。
+最終版の素材には、時間をかけて探索する `--train-max` を試し、`--dict` で以前の辞書を再利用できます。
 
 ### 多目的最適化
 
@@ -479,7 +480,7 @@ Python 3.11+、専用セットアップ（Anthropic は `python3 tools/shrink-ag
   は git 管理外）。
 - `agent_docs/`：[AGENTS.md](AGENTS.md) に基づく選択的プロジェクトコンテキスト。
 - `.codex-plugin/plugin.json`、`plugin.json`、`gemini-extension.json`：バージョン
-  `0.11.0` で統一されたホストマニフェスト。
+  `0.11.1` で統一されたホストマニフェスト。
 
 詳細は[リポジトリマップ](agent_docs/project_structure.md)と
 [CHANGELOG.md](CHANGELOG.md) を参照してください。

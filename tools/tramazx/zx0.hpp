@@ -132,11 +132,12 @@ struct Parser {
     std::vector<Cost> gamma;
     std::vector<Choice> best; // independent suffix after a copy, may start with literals
     std::vector<Copy> copies; // explicit new offset, possibly followed by repeats
+    std::vector<int> previous; // also used by the forward pass during training
 
     // src[0..prefix) is already present immediately before DE on the target.
     explicit Parser(const Bytes& input, Format fmt = {}, int prefix = 0)
         : src(input), n(int(src.size())), start(prefix), format(fmt),
-          gamma(n + 1), best(n + 1), copies(n + 1) {
+          gamma(n + 1), best(n + 1), copies(n + 1), previous(n) {
         if (start < 0 || start >= n || n > 65535)
             throw std::invalid_argument("invalid dictionary or block size");
         // Elias + command flag costs 2*bit_width bits, less a common first flag.
@@ -160,7 +161,6 @@ struct Parser {
     void optimize() {
         std::array<int, 256> head;
         head.fill(-1);
-        std::vector<int> previous(n);
         for (int i = 0; i < n; ++i) {
             previous[i] = head[src[i]];
             head[src[i]] = i;

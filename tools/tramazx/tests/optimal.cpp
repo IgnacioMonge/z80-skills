@@ -1,5 +1,5 @@
 // Independent small-input oracle. Enumerate the legal ZX0 commands in bits.
-#include "../zx0.hpp"
+#include "../refine.hpp"
 #include <iostream>
 #include <random>
 
@@ -46,6 +46,9 @@ void check(const Bytes& input, int eof = 256, int prefix = 0) {
     tramazx::Parser parser(input, {false, eof}, prefix);
     parser.optimize();
     int bits = exhaustive(input, eof, prefix);
+    auto forward = tramazx::training::forward(parser, [](int, int, int, tramazx::Cost) {});
+    if (forward.back() / tramazx::unit != parser.best[prefix].cost / tramazx::unit)
+        throw std::logic_error("inconsistent forward training price");
     auto out = parser.encode();
     int padding = 0;
     for (int mask = out.mask; mask; mask >>= 1) ++padding;

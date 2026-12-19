@@ -33,6 +33,14 @@ Read the smallest relevant context. When needed, use
 - Inspect only relevant interfaces, call sites, tests, config, and docs. Run
   the smallest meaningful deterministic checks, then inspect diff and status.
 
+## Release Versioning
+
+- During 0.x, increment the patch number for fixes, optimizations and
+  improvements to existing tools, including new options for those tools.
+- Increment the minor number and reset the patch to zero for new modules or
+  major additions to the skill bundle.
+- Reserve 1.0.0 for the first release designated as stable and mature.
+
 ## Durable Documentation
 
 - Record only verified facts; exclude temporary reasoning, raw logs, and

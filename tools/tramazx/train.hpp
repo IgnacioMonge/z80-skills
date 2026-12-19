@@ -3,6 +3,7 @@
 
 #include "zx0.hpp"
 #include <unordered_map>
+#include <utility>
 
 namespace tramazx {
 using Samples = std::vector<Bytes>;
@@ -166,30 +167,43 @@ inline Bytes train(const Samples& blocks, size_t limit) {
 struct TrainingResult {
     Bytes dictionary;
     Cost total = infinity;
+    Cost units = 0;
 };
 
-inline TrainingResult trainBest(const Samples& blocks, size_t limit, Format format) {
+namespace training {
+inline TrainingResult measure(const Samples& blocks, Format format, const Bytes& dict,
+                              Cost ceiling = infinity) {
+    if (dict.empty()) return {};
+    Cost total = dict.size(), units = 0;
+    for (const Bytes& block : blocks) {
+        Bytes raw = prefixed(dict, block);
+        Parser p(raw, format, int(dict.size()));
+        p.optimize();
+        try {
+            total += p.encode().data.size();
+        } catch (const ShortReaderError&) {
+            return {};
+        }
+        if (total > ceiling) return {};
+        units += p.best[p.start].cost / unit;
+    }
+    return {dict, total, units};
+}
+} // namespace training
+
+inline TrainingResult trainBest(const Samples& blocks, size_t limit, Format format,
+                                const Bytes& seed = {}) {
     size_t room = format.window();
     for (const Bytes& block : blocks) room = std::min(room, 65535 - block.size());
     if (room < 4) throw std::runtime_error("no room for a dictionary before the largest sample");
     limit = std::min(limit, room);
     TrainingResult best;
     auto consider = [&](const Bytes& dict) {
-        if (dict.empty() || dict == best.dictionary) return;
-        Cost total = dict.size();
-        for (const Bytes& block : blocks) {
-            Bytes raw = training::prefixed(dict, block);
-            Parser p(raw, format, int(dict.size()));
-            p.optimize();
-            try {
-                total += p.encode().data.size();
-            } catch (const ShortReaderError&) {
-                return;
-            }
-            if (total > best.total) return;
-        }
-        if (total < best.total || (total == best.total && dict.size() < best.dictionary.size()))
-            best = {dict, total};
+        if (dict == best.dictionary) return;
+        auto candidate = training::measure(blocks, format, dict, best.total);
+        if (candidate.total < best.total ||
+            (candidate.total == best.total && dict.size() < best.dictionary.size()))
+            best = std::move(candidate);
     };
     consider(train(blocks, limit));
     // Reserve a third extra for pruning, rounded up to whole fragments.
@@ -198,6 +212,18 @@ inline TrainingResult trainBest(const Samples& blocks, size_t limit, Format form
     Bytes draft = training::cover(blocks, std::min(room, draftSize), &format);
     consider(training::prune(blocks, format, draft, limit));
     if (draft.size() > limit) consider(Bytes(draft.end() - limit, draft.end()));
+    if (seed.size() <= limit) {
+        consider(seed);
+    } else {
+        // Cutting at the front preserves distances to DE. Also try interior
+        // cuts, bounding the number of full encodes for large dictionaries.
+        size_t cut = seed.size() - limit, stride = std::max(cut, (limit + 127) / 128);
+        for (size_t i = 0; i <= limit; i += stride) {
+            Bytes smaller = seed;
+            smaller.erase(smaller.begin() + i, smaller.begin() + i + cut);
+            consider(smaller);
+        }
+    }
     if (best.dictionary.empty()) throw ShortReaderError();
     return best;
 }

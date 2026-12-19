@@ -7,7 +7,7 @@ ensamblador Z80 de **68 a 73 bytes**. El modo predeterminado produce ZX0
 Classic v1 hacia delante. **Compact usa otro final de bloque** y requiere su
 propio lector. Ningún modo añade cabecera.
 
-[Descargar TramaZX para Windows con fuentes Z80 y pruebas](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.11.0/TramaZX-PC-Z80.zip)
+[Descargar TramaZX para Windows con fuentes Z80 y pruebas](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.11.1/TramaZX-PC-Z80.zip)
 
 ## Cuándo utilizarlo frente a ZX0
 
@@ -164,12 +164,39 @@ comprimidos** entre los candidatos válidos. En caso de empate prefiere el
 diccionario menor. Con `--short`, un solo flujo incompatible descarta ese
 candidato. Si ninguno sirve, el entrenamiento falla.
 
-La búsqueda adicional consume tiempo en el PC. Se mantienen el ASM, la pila
-y el búfer de salida. Compara los totales que imprime para varios límites.
-La búsqueda es heurística y algún bloque puede crecer o tardar más. Mide
-aparte el relleno de páginas y la peor latencia. Un prefijo menor ahorra
-espacio donde está alojado. Comprueba el mapa antes de atribuir ese ahorro
-a la RAM residente.
+Para una compilación final con el espacio del prefijo muy ajustado, usa
+`--train-max` en lugar de `--train-best`. La descarga para Windows incluye
+esta opción desde la versión 0.11.1.
+
+```powershell
+.\tramazx.exe --compact 14 --short --train-max 576 pieces.dict rey.bin dama.bin torre.bin
+.\tramazx.exe --compact 14 --short --dict pieces.dict --train-max 568 smaller.dict rey.bin dama.bin torre.bin
+.\tramazx.exe --compact 14 --short --dict smaller.dict rey.bin rey.tzc
+```
+
+Max parte del resultado de Best con el mismo límite. Calcula el coste de
+las coincidencias desde ambos extremos de cada muestra, prueba cambios de
+bytes y acerca secuencias a la salida para acortar las distancias de copia.
+Conserva el mejor resultado medido al recomprimir las muestras. Con el
+mismo límite y opciones, el total nunca supera al de Best.
+
+La segunda orden es opcional. Para probar un límite menor, indica el
+diccionario anterior con `--dict` y elige otro archivo de salida. Max prueba
+a quitar bytes del principio para conservar las distancias respecto a `DE`
+y también del interior para aprovechar zonas poco útiles. Compara los
+recortes con Best y refina el mejor candidato. Mide de nuevo los flujos y
+vuelve a comprimir **todos** los bloques con el diccionario elegido.
+
+El entrenamiento utiliza varios núcleos y puede tardar minutos.
+Guarda el diccionario con los recursos y usa
+`--dict` para las compilaciones habituales. Mantén el mismo marcador y la
+misma configuración de `TRAMAZX_SHORT` en el lector.
+
+Se mantienen el ASM, la pila y el búfer de salida. Compara los totales
+que imprime el PC para varios límites. La búsqueda es heurística y algún
+bloque puede crecer o tardar más. Mide aparte el relleno de páginas y la
+peor latencia. Un prefijo menor ahorra espacio donde está alojado. Comprueba
+el mapa antes de atribuir ese ahorro a la RAM residente.
 
 ## Cómo comprime
 
@@ -245,6 +272,53 @@ El conjunto de flujos ahorra 84 bytes, aunque 99 crecen. Esta prueba mide
 la compresión y el encaje en páginas. Para conocer el efecto en la RAM
 residente, la página de arranque y el NEX final hay que volver a enlazar.
 
+### Menos prefijo con Compact 14
+
+Se mantuvieron fijos el marcador 14 y el lector corto de **69 bytes** para
+las 240 imágenes. La última columna suma los 293 flujos y una copia del
+diccionario. Incluye los 2.813 bytes de About y los 64.215 del paquete Next,
+sin contar lectores ni relleno.
+
+| Entrenamiento | Diccionario (B) | Flujos 3D (B) | Distribución 3D (B) | T-estados 3D | Imagen más lenta | 293 + diccionario (B) |
+|---|---:|---:|---:|---:|---:|---:|
+| `--train-best` | 768 | 41.244 | 64.953 | 8.817.191 | 51.374 | 109.040 |
+| `--train-max` | 576 | 41.195 | 64.896 | 8.949.582 | 51.515 | 108.799 |
+| Max desde 576 | 568 | 41.201 | 64.890 | 8.946.715 | 51.271 | 108.797 |
+| Max desde 568 | 560 | 41.221 | 64.881 | 8.940.376 | 51.146 | 108.809 |
+| Max desde 560 | 556 | 41.242 | 64.889 | 8.946.606 | 51.185 | 108.826 |
+| `--train-best` | 1.000 | 40.639 | 64.398 | 8.830.132 | 52.439 | 108.667 |
+| `--train-max` | 696 | 40.627 | 64.334 | 8.904.423 | 50.455 | 108.351 |
+| `--train-max` | 704 | 40.550 | 64.263 | 8.888.380 | 50.657 | 108.282 |
+| Max desde 704 | 688 | 40.585 | 64.294 | 8.902.104 | 50.993 | 108.301 |
+| Max desde 688 | 680 | 40.563 | 64.273 | 8.902.592 | 50.608 | 108.271 |
+| Max desde 680 | 672 | 40.595 | 64.299 | 8.910.992 | 50.609 | 108.295 |
+| Max desde 672 | 668 | 40.620 | 64.316 | 8.914.564 | 50.672 | 108.316 |
+| `--train-max` | 768 | 40.266 | 63.890 | 8.887.790 | 51.249 | 108.062 |
+
+«Max desde 576» indica que se pasó el diccionario de 576 bytes a
+`--dict` antes de `--train-max`. Para reproducir las dos series, entrena
+una vez sin diccionario y reutiliza el resultado de cada paso en el siguiente.
+
+- **576 → 568 → 560 → 556** ahorra 212 bytes de prefijo y 2 de flujos
+  frente a Best 768. Quedan 647 bytes libres en los cuatro bancos de
+  recursos. El tiempo total de las imágenes aumenta un 1,47 %.
+- **704 → 688 → 680 → 672 → 668** ahorra 332 bytes de prefijo y 19 de
+  flujos frente a Best 1.000. Quedan 1.220 bytes libres y el tiempo sube
+  un 0,96 %.
+
+En ambas series, el delta máximo sigue en 1. Son los prefijos más pequeños
+que cumplieron el objetivo en estas pruebas. Al probar 552 desde 560 y 664
+desde 672, los flujos superaron sus referencias en 13 y 5 bytes. Entrenar
+desde cero con 568 y 688 también las superó en 36 y 14 bytes.
+
+El ahorro es conjunto. Al pasar de Best 768 a Max 556 crecen 91 de las
+240 imágenes, hasta 27 bytes. Con **560 bytes** de prefijo se ganan 21 bytes
+de flujos frente a 556 y baja la latencia máxima. Si caben **768 bytes**,
+Max ahorra 978 bytes de datos frente a Best con el mismo límite y deja
+1.646 bytes libres. Frente al ZX0 original, los perfiles Max de la tabla
+reducen 289 flujos y empatan en 4. Son mediciones en emulación, sin volver
+a enlazar el NEX.
+
 ## Compilar y comprobar
 
 Desde esta carpeta con GCC y C++17 en Windows. Solo las pruebas de emulación
@@ -259,10 +333,10 @@ g++ -std=c++17 -O3 -Wall -Wextra -Wpedantic -static -s tests/optimal.cpp -o buil
 ```
 
 En un sistema con shell POSIX y GCC, puedes compilar el ejecutable con
-`g++ -std=c++17 -O3 tramazx.cpp -o tramazx`. Usa `./tramazx` en los ejemplos.
+`g++ -std=c++17 -O3 -pthread tramazx.cpp -o tramazx`. Usa `./tramazx` en los ejemplos.
 
-`tests/optimal.cpp` compara la cuenta de bits con una enumeración independiente
-de órdenes legales para entradas pequeñas. `tests/asm.py` ensambla y ejecuta
+`tests/optimal.cpp` compara el coste en ambos sentidos con una enumeración
+independiente de órdenes legales para entradas pequeñas. `tests/asm.py` ejecuta
 los lectores, comprueba los límites de `--short`, el diccionario, la pila,
 los punteros, las escrituras y el solapamiento.
 
@@ -278,8 +352,8 @@ y `build/nex/board3d/assets/`. Sustituye las rutas por las tuyas.
 Sin `--reference` se usan solo los flujos ZX0 incluidos en la compilación.
 La prueba adapta en memoria los tres lectores del juego, comprueba las
 salidas y registra tamaños, ciclos y la huella SHA-256 de cada entrada.
-Comprueba las 240 piezas con el lector corto y las tres configuraciones de
-diccionario anteriores, incluido el límite de cuatro bancos. Las columnas
+Comprueba las 240 piezas con el lector corto y los diccionarios de Compact
+17 y 14 anteriores, incluido el límite de cuatro bancos. Las columnas
 `piece_bytes_*` excluyen el diccionario.
 
 El código del PC usa la licencia MIT del repositorio. Los lectores derivados

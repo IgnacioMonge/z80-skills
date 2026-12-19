@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-19
+
+### Added
+
+- [TramaZX](tools/tramazx/README.md) adds `--train-max` for a slower PC
+  search over shared dictionary contents and copy distances. Pass a previous
+  dictionary with `--dict` to try smaller budgets. The trainer keeps the
+  lowest measured total including the prefix. The Z80 readers are unchanged.
+- `shrink-z80` and the guides explain how to reuse a dictionary. The
+  293-block NetChess comparison now covers Compact 14. On 240 images,
+  reducing the prefix from 768 to 556 bytes saved two more bytes of packed
+  data with the same 69-byte reader.
+
+### Changed
+
+- During 0.x, fixes, optimizations and improvements to existing tools use
+  patch releases. Minor releases introduce new modules or major features.
+
 ## [0.11.0] - 2026-12-19
 
 ### Added
@@ -347,7 +365,8 @@
   and reject an invalid supplied root without silently selecting another client.
 - Audit reports place findings before profile details outside preflight mode.
 
-[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.11.0...main
+[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.11.1...main
+[0.11.1]: https://github.com/IgnacioMonge/z80-skills/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/IgnacioMonge/z80-skills/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/IgnacioMonge/z80-skills/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/IgnacioMonge/z80-skills/releases/tag/v0.9.0

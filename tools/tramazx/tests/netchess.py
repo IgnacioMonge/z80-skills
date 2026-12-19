@@ -1,4 +1,4 @@
-"""Time 293 NetChess streams and verify Compact 17 on the 240 unique images."""
+"""Time 293 NetChess streams and verify the 69-byte reader on 240 unique images."""
 
 import argparse
 import csv
@@ -98,20 +98,22 @@ def pack_compact(compressor, source, marker, *flags):
     return output.read_bytes(), int(re.search(r"\(delta (\d+)\)", msg)[1])
 
 
-def check_pieces(work, compressor, rows, prefix, code, limit, profile):
+def check_pieces(
+    work, compressor, rows, prefix, marker, trainer, limit, profile, seed=None
+):
     sources = [work / f"new_3D_{row['index']}.bin" for row in rows]
-    path = work / "pieces.dict"
-    train = (
-        ["--train"]
-        if profile == "with_dict"
-        else ["--compact", "17", "--short", "--train-best"]
-    )
+    path = work / f"{profile}.dict"
+    code = assemble("tramazx_compact", work, marker, short=True)
+    flags = [] if trainer == "--train" else ["--compact", str(marker), "--short"]
+    if seed:
+        flags.extend(["--dict", f"{seed}.dict"])
     # Relative sample names keep the Windows command line below its size limit.
     subprocess.run(
         [
             compressor.resolve(),
             "-f",
-            *train,
+            *flags,
+            trainer,
             str(limit),
             path.name,
             *(p.name for p in sources),
@@ -126,7 +128,9 @@ def check_pieces(work, compressor, rows, prefix, code, limit, profile):
     for row, source in zip(rows, sources):
         raw = source.read_bytes()
         assert len(raw) <= 1024
-        packed, delta = pack_compact(compressor, source, 17, "--short", "--dict", path)
+        packed, delta = pack_compact(
+            compressor, source, marker, "--short", "--dict", path
+        )
         cycles = check(code, raw, packed, delta, dictionary)
         row[f"piece_bytes_{profile}"] = len(packed)
         row[f"piece_tstates_{profile}"] = cycles
@@ -137,7 +141,8 @@ def check_pieces(work, compressor, rows, prefix, code, limit, profile):
     total = layout_size(prefix, sizes)
     assert len(sizes) == 240 and total <= 4 * 16384
     print(
-        "3D Compact 17",
+        "3D Compact",
+        marker,
         profile,
         "dictionary",
         len(dictionary),
@@ -147,8 +152,13 @@ def check_pieces(work, compressor, rows, prefix, code, limit, profile):
         total,
         "T-states",
         ticks,
+        "peak",
+        max(row[f"piece_tstates_{profile}"] for row in rows),
+        "max delta",
+        max(row[f"piece_delta_{profile}"] for row in rows),
+        flush=True,
     )
-    return len(dictionary) + sum(sizes)
+    return len(dictionary), sum(sizes), total
 
 
 def check_layouts(root, assets, codec, compare):
@@ -322,16 +332,43 @@ def main(root, compressor, reference, csv_path):
         work = Path(temp)
         prefix = check_layouts(root, assets, codec, compare)
         pieces = [r for r in rows if r["group"] == "3D"]
-        code = assemble("tramazx_compact", work, 17, short=True)
-        costs = [
-            check_pieces(work, compressor, pieces, prefix, code, limit, profile)
-            for limit, profile in (
-                (1000, "with_dict"),
-                (1000, "best_1000"),
-                (768, "best_768"),
+
+        def pieces_cost(marker, trainer, limit, profile, seed=None):
+            return check_pieces(
+                work, compressor, pieces, prefix, marker, trainer, limit, profile, seed
             )
-        ]
-        assert max(costs[1:]) < costs[0], costs
+
+        fast = pieces_cost(17, "--train", 1000, "with_dict")
+        for limit in (1000, 768):
+            best = pieces_cost(17, "--train-best", limit, f"best_{limit}")
+            assert sum(best[:2]) < sum(fast[:2]), (fast, best)
+        other = sum(r["compact_bytes"] for r in rows if r["group"] != "3D")
+        # Each sequence starts from scratch and reuses the previous dictionary.
+        for old, sequences in (
+            (768, [(576, 568, 560, 556)]),
+            (1000, [(696,), (704, 688, 680, 672, 668), (768,)]),
+        ):
+            best = pieces_cost(14, "--train-best", old, f"best_14_{old}")
+            for limits in sequences:
+                seed = None
+                for i, new in enumerate(limits):
+                    profile = f"max_14_{new}"
+                    if i:
+                        profile += f"_from{limits[i - 1]}"
+                    refined = pieces_cost(14, "--train-max", new, profile, seed)
+                    assert refined[0] < best[0] and refined[1] <= best[1], (
+                        best,
+                        refined,
+                    )
+                    assert refined[2] <= best[2], (best, refined)
+                    print(
+                        "293 streams plus one dictionary",
+                        other + sum(best[:2]),
+                        "->",
+                        other + sum(refined[:2]),
+                        flush=True,
+                    )
+                    seed = profile
     assert len(rows) == 293
     report("Total", rows)
     with csv_path.open("w", newline="", encoding="utf-8") as output:

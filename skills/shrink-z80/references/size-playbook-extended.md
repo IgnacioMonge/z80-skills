@@ -106,7 +106,11 @@ When the target matrix includes Next and policy allows Z80N:
    `--train <limit> <dict> <samples...>` and repack with `--dict <dict>`.
    For a tighter RAM budget, compare smaller limits using `--train-best`
    with the reader flags first (e.g. `--compact 17 --short --train-best`).
-   It scores the dictionary plus all packed samples. Repack every dependent
+   For a final size pass, try the slower `--train-max` search.
+   To try a smaller limit, pass `--dict previous.dict` before `--train-max`
+   and write the result to a separate file.
+   Both score the dictionary plus all packed samples. Compare stream bytes
+   separately when reducing the prefix budget. Repack every dependent
    block after a change. Check padding, overlap and the largest block again.
    Prove the exact prefix stays mapped through `DE-1` for every call.
    Charge its storage once per copy and report its live RAM separately.

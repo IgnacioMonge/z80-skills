@@ -120,22 +120,17 @@ def check_dictionary(exe, temp):
     )
 
 
-def check_training(exe, temp):
-    # Small independent tiles share runs and noisy details at different offsets.
-    files = [temp / f"tile{i}" for i in range(8)]
-    for i, path in enumerate(files):
-        path.write_bytes(
-            bytes([i]) + NOISE[i : i + 48] + bytes(20) + NOISE[96 + i : 144 + i]
-        )
+def training_costs(exe, temp, files, marker, limit):
     d, out = temp / "trained", temp / "tile.tzc"
-    flags = ["--compact", "17", "--short"]
-    code = assemble("tramazx_compact", temp, 17, short=True)
+    flags = ["--compact", str(marker), "--short"]
+    code = assemble("tramazx_compact", temp, marker, short=True)
+    assert len(code) == 69
     costs = []
-    for mode in (["--train"], [*flags, "--train-best"]):
-        train = [exe, "-f", *mode, "64", d]
+    for mode in (["--train"], [*flags, "--train-best"], [*flags, "--train-max"]):
+        train = [exe, "-f", *mode, str(limit), d]
         report = subprocess.check_output([*train, *files], text=True)
         dictionary = d.read_bytes()
-        assert 4 <= len(dictionary) <= 64
+        assert 4 <= len(dictionary) <= limit
         subprocess.run([*train, *reversed(files)], check=True)
         assert dictionary == d.read_bytes()
         total = len(dictionary)
@@ -152,35 +147,90 @@ def check_training(exe, temp):
                 dictionary,
             )
             total += len(stream)
-        if "--train-best" in mode:
+        if "--train" not in mode:
             assert (
                 f"Packed samples: {total - len(dictionary)} bytes ({total} with dictionary)"
                 in report
             )
         costs.append(total)
-    assert costs[1] < costs[0], costs
-    # The only common non-flat word has four bytes. Keep the fast candidate.
-    a, b = files[:2]
-    a.write_bytes(b"a1234")
-    b.write_bytes(b"b1234")
-    for opts in ([], ["--v2"], ["--compact", "2"]):
-        subprocess.run([exe, "-f", *opts, "--train-best", "4", d, a, b], check=True)
-        assert d.read_bytes() == b"1234"
-    a.write_bytes(b"x" * 300 + b"1234")
-    for bad in (
-        [*flags, "--train-best", "4", d, a, b],
-        ["--short", "--train-best", "4", d, a, b],
-        ["--train-best", "4", a, a, b],
-        ["--train-best", "4", d, a],
-        ["--train-best", "3", d, a, b],
-    ):
-        assert subprocess.run([exe, "-f", *bad], capture_output=True).returncode
-        assert d.read_bytes() == b"1234" and a.read_bytes() == b"x" * 300 + b"1234"
-    a.write_bytes(bytes(65535))
-    full = [exe, "-f", "--train-best", "4", d, a, b]
-    assert subprocess.run(full, capture_output=True).returncode
-    assert d.read_bytes() == b"1234"
     print("Dictionary cost including prefix", costs)
+    return costs
+
+
+def check_training(exe, temp):
+    # Small independent tiles share runs and noisy details at different offsets.
+    files = [temp / f"tile{i}" for i in range(8)]
+    for i, path in enumerate(files):
+        path.write_bytes(
+            bytes([i]) + NOISE[i : i + 48] + bytes(20) + NOISE[96 + i : 144 + i]
+        )
+    costs = training_costs(exe, temp, files, 17, 64)
+    assert costs[2] <= costs[1] < costs[0], costs
+    # The only common non-flat word has four bytes. Keep the fast candidate.
+    d = temp / "trained"
+    flags = ["--compact", "17", "--short"]
+    a, b = files[:2]
+    b.write_bytes(b"b1234")
+    for mode in ("--train-best", "--train-max"):
+        a.write_bytes(b"a1234")
+        for opts in ([], ["--v2"], ["--compact", "2"]):
+            subprocess.run([exe, "-f", *opts, mode, "4", d, a, b], check=True)
+            assert d.read_bytes() == b"1234"
+        a.write_bytes(b"x" * 300 + b"1234")
+        for bad in (
+            [*flags, mode, "4", d, a, b],
+            ["--short", mode, "4", d, a, b],
+            [mode, "4", a, a, b],
+            [mode, "4", d, a],
+            [mode, "3", d, a, b],
+        ):
+            assert subprocess.run([exe, "-f", *bad], capture_output=True).returncode
+            assert d.read_bytes() == b"1234" and a.read_bytes() == b"x" * 300 + b"1234"
+        a.write_bytes(bytes(65535))
+        full = [exe, "-f", mode, "4", d, a, b]
+        assert subprocess.run(full, capture_output=True).returncode
+        assert d.read_bytes() == b"1234"
+
+
+def check_refinement(exe, temp):
+    # Short shared runs with different neighbours exercise the edit search.
+    files = [temp / f"sprite{i}" for i in range(24)]
+    for i, path in enumerate(files):
+        rng = Random(400 + i)
+        runs = rng.choices(range(0, 96, 8), k=8)
+        path.write_bytes(
+            bytes([i])
+            + b"".join(bytes(rng.randrange(6)) + NOISE[j : j + 8] for j in runs)
+        )
+    costs = training_costs(exe, temp, files, 14, 96)
+    assert costs[2] < costs[1] <= costs[0], costs
+
+    seed, out = temp / "trained", temp / "reduced"
+    original = seed.read_bytes()
+    flags = [exe, "-f", "--compact", "14", "--short", "--dict"]
+    train = [*flags, seed, "--train-max", "92"]
+
+    def packed_size(dictionary):
+        out.write_bytes(dictionary)
+        total = out.stat().st_size
+        for path in files:
+            subprocess.check_output([*flags, out, path])
+            total += path.with_suffix(".tzc").stat().st_size
+        return total
+
+    bound = min(packed_size(original[4:]), packed_size(original[:48] + original[52:]))
+    subprocess.check_output([*train, out, *files])
+    reduced = out.read_bytes()
+    assert 0 < len(reduced) <= 92 and packed_size(reduced) <= bound
+    subprocess.check_output([*train, out, *reversed(files)])
+    assert out.read_bytes() == reduced
+    for bad in (
+        [*train, seed],
+        [*flags, seed, "--train-best", "92", out],
+        [*flags, temp / "missing", "--train-max", "92", out],
+    ):
+        assert subprocess.run([*bad, *files], capture_output=True).returncode
+        assert seed.read_bytes() == original and out.read_bytes() == reduced
 
 
 def check_short(exe, temp):
@@ -255,6 +305,7 @@ def main():
         check_short(args.compressor, temp)
         check_dictionary(args.compressor, temp)
         check_training(args.compressor, temp)
+        check_refinement(args.compressor, temp)
 
 
 if __name__ == "__main__":

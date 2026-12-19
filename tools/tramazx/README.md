@@ -6,7 +6,7 @@ TramaZX compresses on the PC. The ZX needs just **68 to 73 bytes of Z80
 assembly**. The default output is forward ZX0 Classic v1. **Compact changes
 the end marker** and needs the matching reader. All streams are headerless.
 
-[Download TramaZX for Windows with Z80 sources and tests](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.11.0/TramaZX-PC-Z80.zip)
+[Download TramaZX for Windows with Z80 sources and tests](https://github.com/IgnacioMonge/z80-skills/releases/download/v0.11.1/TramaZX-PC-Z80.zip)
 
 ## When to use TramaZX or original ZX0
 
@@ -158,11 +158,38 @@ the lowest **dictionary size plus packed bytes** among valid candidates,
 preferring a smaller prefix on ties. With `--short`, a single incompatible
 stream disqualifies that candidate. Training fails if none qualify.
 
-The extra searches take PC time. The ASM, stack and output buffer stay the
-same. Compare the printed totals for several limits. The search is heuristic,
-and individual blocks can grow or take longer. Check page padding and the
-worst decode time separately. A smaller mapped prefix saves space only where
-that prefix lives. Recheck the memory map before claiming resident RAM savings.
+For a final build with a tight prefix budget, use `--train-max` in place
+of `--train-best`. The Windows download includes this option starting
+with version 0.11.1.
+
+```powershell
+.\tramazx.exe --compact 14 --short --train-max 576 pieces.dict rey.bin dama.bin torre.bin
+.\tramazx.exe --compact 14 --short --dict pieces.dict --train-max 568 smaller.dict rey.bin dama.bin torre.bin
+.\tramazx.exe --compact 14 --short --dict smaller.dict rey.bin rey.tzc
+```
+
+Max starts with the Best result at the same limit. It prices matches from
+both ends of each sample, tries byte changes and moves sequences nearer
+the output to shorten copy distances. It keeps the best measured result
+after recompressing the samples. At the same limit and flags the combined
+size cannot exceed Best.
+
+The second command is optional. To try a smaller limit, pass the previous
+dictionary with `--dict` and choose a different output file. Max tries
+cutting bytes from the front to preserve distances relative to `DE` and
+from the interior to remove less useful sections. It compares those cuts
+with the Best result and refines the best candidate.
+Measure the streams again and repack **all** blocks with the chosen dictionary.
+
+Training can take minutes and uses several CPU cores. Save the dictionary
+alongside the assets and use `--dict` for routine builds. Keep the marker
+and `TRAMAZX_SHORT` setting in sync with the reader.
+
+The ASM, stack and output buffer stay the same. Compare the printed totals
+for several limits. The search is heuristic, and individual blocks can
+grow or take longer. Check page padding and the worst decode time separately.
+A smaller prefix saves space only where it lives. Recheck the memory map
+before claiming resident RAM savings.
 
 ## How compression works
 
@@ -238,6 +265,52 @@ The streams shrink by 84 bytes overall, though 99 of them grow. This test
 measures the compression and layout only. The effect on resident RAM, the
 boot page and the final NEX requires a separate linked build.
 
+### Smaller prefixes with Compact 14
+
+All 240 images used marker 14 and the same **69-byte** short reader. The
+last column counts all 293 streams and one copy of the dictionary. It
+includes 2,813 bytes for About and 64,215 for the Next bundle. Readers and
+padding are excluded from this column.
+
+| Training | Dictionary (B) | 3D streams (B) | 3D layout (B) | 3D T-states | Slowest image | 293 + dictionary (B) |
+|---|---:|---:|---:|---:|---:|---:|
+| `--train-best` | 768 | 41,244 | 64,953 | 8,817,191 | 51,374 | 109,040 |
+| `--train-max` | 576 | 41,195 | 64,896 | 8,949,582 | 51,515 | 108,799 |
+| Max from 576 | 568 | 41,201 | 64,890 | 8,946,715 | 51,271 | 108,797 |
+| Max from 568 | 560 | 41,221 | 64,881 | 8,940,376 | 51,146 | 108,809 |
+| Max from 560 | 556 | 41,242 | 64,889 | 8,946,606 | 51,185 | 108,826 |
+| `--train-best` | 1,000 | 40,639 | 64,398 | 8,830,132 | 52,439 | 108,667 |
+| `--train-max` | 696 | 40,627 | 64,334 | 8,904,423 | 50,455 | 108,351 |
+| `--train-max` | 704 | 40,550 | 64,263 | 8,888,380 | 50,657 | 108,282 |
+| Max from 704 | 688 | 40,585 | 64,294 | 8,902,104 | 50,993 | 108,301 |
+| Max from 688 | 680 | 40,563 | 64,273 | 8,902,592 | 50,608 | 108,271 |
+| Max from 680 | 672 | 40,595 | 64,299 | 8,910,992 | 50,609 | 108,295 |
+| Max from 672 | 668 | 40,620 | 64,316 | 8,914,564 | 50,672 | 108,316 |
+| `--train-max` | 768 | 40,266 | 63,890 | 8,887,790 | 51,249 | 108,062 |
+
+“Max from 576” means the 576-byte dictionary was passed to `--dict` before
+`--train-max`. To reproduce either sequence, train once without a dictionary
+and reuse the result of each step in the next one.
+
+- **576 → 568 → 560 → 556** saves 212 prefix bytes and 2 stream bytes
+  over Best 768. The four asset banks have 647 bytes free. Total image
+  decode time increases by 1.47%.
+- **704 → 688 → 680 → 672 → 668** saves 332 prefix bytes and 19 stream
+  bytes over Best 1,000. The banks have 1,220 bytes free and decode time
+  increases by 0.96%.
+
+Maximum image delta remains 1 in both sequences. These were the smallest
+prefixes that met the target in these tests. Trying 552 from 560 and 664
+from 672 exceeded the stream budgets by 13 and 5 bytes. Training from scratch
+at 568 and 688 also exceeded them by 36 and 14 bytes.
+
+The savings apply to the set. Moving from Best 768 to Max 556 makes 91 of
+the 240 images larger, by up to 27 bytes. A **560-byte** prefix saves 21
+stream bytes over 556 and reduces peak latency. With **768 bytes** available,
+Max saves 978 stream bytes over Best at the same limit and leaves 1,646
+bytes free. Against original ZX0, the Max profiles in the table shrink 289
+streams and tie on 4. The tests used emulation and did not relink the NEX.
+
 ## Build and verify
 
 Run from this directory with GCC and C++17 on Windows. Only the emulation
@@ -252,10 +325,10 @@ g++ -std=c++17 -O3 -Wall -Wextra -Wpedantic -static -s tests/optimal.cpp -o buil
 ```
 
 On a POSIX shell with GCC, build with
-`g++ -std=c++17 -O3 tramazx.cpp -o tramazx`. Use `./tramazx` in the examples.
+`g++ -std=c++17 -O3 -pthread tramazx.cpp -o tramazx`. Use `./tramazx` in the examples.
 
-`tests/optimal.cpp` checks bit counts against independent enumeration of
-legal commands on small inputs. `tests/asm.py` assembles and runs the readers,
+`tests/optimal.cpp` checks both parsing directions against independent
+enumeration of legal commands on small inputs. `tests/asm.py` runs the readers,
 checking `--short` bounds, dictionary use, stack, pointers, writes and overlap.
 
 The optional 293-block test requires a trusted NetChess ZX checkout with
@@ -270,7 +343,7 @@ sources and original ZX0 build products at `5ec7c0e6`. It reads
 Omit `--reference` to use only the embedded ZX0 streams. The test adapts
 the game's three readers in memory, checks their output and records sizes,
 cycles and the SHA-256 of each input. For all 240 pieces it checks the
-three dictionary configurations above with the short reader and verifies
+Compact 17 and 14 dictionaries above with the short reader and verifies
 the four-bank limit. The `piece_bytes_*` columns exclude the dictionary.
 
 The PC code uses the repository's MIT license. The Z80 readers derived from
