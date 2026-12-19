@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![Version 0.9.0](https://img.shields.io/badge/version-0.9.0-2F855A)
+![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-2F855A)
 ![Licence MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Skills 11](https://img.shields.io/badge/skills-11-informational)
 ![Hôtes](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -13,7 +13,7 @@ Spectrum Next écrits en assembleur, en C ou les deux avec z88dk ou SDCC. Les
 quatre hôtes pris en charge — Codex, Claude Code, Gemini / Antigravity et Grok
 Build — fonctionnent depuis un seul dépôt local partagé.
 
-Ce bundle (`0.9.0`) regroupe onze skills : un `workflow` adaptatif portable, un
+Ce bundle (`0.10.0`) regroupe onze skills : un `workflow` adaptatif portable, un
 routeur Z80 léger, huit spécialistes d'ingénierie et le transfert sécurisé via
 BridgeZX. Il inclut aussi un outil autonome optionnel de réduction de taille,
 [`shrink-agent`](tools/shrink-agent/README.fr.md).
@@ -242,7 +242,7 @@ Ouvrez ensuite une nouvelle session sur chaque hôte pour recharger le catalogue
 
 `route-z80`, `shrink-z80`, `optimize-z80` et `audit-z80` exposent les modes
 `version` et `changelog` via `scripts/bundle_info.py`. Lancer `route-z80
-version` ou `route-z80 changelog` affiche la version installée (`0.9.0`), la
+version` ou `route-z80 changelog` affiche la version installée (`0.10.0`), la
 révision git (si présente) et les dernières entrées de
 [`CHANGELOG.md`](CHANGELOG.md) sans charger de spécialiste.
 
@@ -357,8 +357,11 @@ changer le comportement, en séparant gains mesurés et estimés.
 
 ```text
 Utilise shrink-z80 en mode compress pour comparer gains nets et pic RAM de
-décompression entre ZX0/Salvador, ZX1, ZX2, Exomizer 3 et UPKR sur ces actifs.
+décompression entre ZX0/Salvador, TramaZX, ZX1, ZX2, Exomizer 3 et UPKR sur ces actifs.
 ```
+
+[TramaZX](tools/tramazx/README.md) compresse sur PC et décompresse en
+assembleur Z80. Le guide explique quand conserver ZX0, passer à Compact ou partager un dictionnaire.
 
 ### Optimisation multi-objectif
 
@@ -491,7 +494,7 @@ confirmation.
   est ignoré par git.
 - `agent_docs/` : contexte sélectif encadré par [AGENTS.md](AGENTS.md).
 - `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json` :
-  manifestes synchronisés en version `0.9.0`.
+  manifestes synchronisés en version `0.10.0`.
 
 Voir la [carte du dépôt](agent_docs/project_structure.md) et
 [CHANGELOG.md](CHANGELOG.md).

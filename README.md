@@ -1,6 +1,6 @@
 # Z80 Skills
 
-![Version 0.9.0](https://img.shields.io/badge/version-0.9.0-2F855A)
+![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-2F855A)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Skills 11](https://img.shields.io/badge/skills-11-informational)
 ![Hosts](https://img.shields.io/badge/hosts-Codex%20%7C%20Claude%20Code%20%7C%20Gemini%20%7C%20Grok-444)
@@ -13,7 +13,7 @@ software written in assembly, C, or both with z88dk or SDCC. All four supported
 hosts — Codex, Claude Code, Gemini / Antigravity, and Grok Build — run from one
 shared checkout.
 
-The bundle (`0.9.0`) packages eleven skills: a portable adaptive `workflow`, a
+The bundle (`0.10.0`) packages eleven skills: a portable adaptive `workflow`, a
 thin Z80 router, eight engineering specialists, and guarded BridgeZX delivery.
 It also includes an optional unattended size-reduction tool,
 [`shrink-agent`](tools/shrink-agent/README.md).
@@ -240,7 +240,7 @@ Open a new task or session in every host to reload updated skill metadata.
 
 `route-z80`, `shrink-z80`, `optimize-z80`, and `audit-z80` expose `version` and
 `changelog` modes backed by `scripts/bundle_info.py`. Running `route-z80 version`
-or `route-z80 changelog` reports the installed manifest version (`0.9.0`), git
+or `route-z80 changelog` reports the installed manifest version (`0.10.0`), git
 revision (when present), and latest [`CHANGELOG.md`](CHANGELOG.md) entries without
 loading specialist references.
 
@@ -354,9 +354,12 @@ changing behavior, separating exact savings from estimates.
 ```
 
 ```text
-Use shrink-z80 in compress mode to compare ZX0/Salvador, ZX1, ZX2, Exomizer 3,
-and UPKR net savings and peak decompression RAM on these assets.
+Use shrink-z80 in compress mode to compare ZX0/Salvador, TramaZX, ZX1, ZX2,
+Exomizer 3 and UPKR for net savings and peak RAM during decompression.
 ```
+
+[TramaZX](tools/tramazx/README.md) compresses on the PC and decodes in Z80
+assembly. The guide explains when to keep ZX0, use Compact or share a dictionary.
 
 ### Multi-objective optimization
 
@@ -495,7 +498,7 @@ launching.
   stay ignored under `evals/results/`.
 - `agent_docs/`: selective context governed by [AGENTS.md](AGENTS.md).
 - `.codex-plugin/plugin.json`, `plugin.json`, `gemini-extension.json`: aligned
-  host manifests sharing version `0.9.0`.
+  host manifests sharing version `0.10.0`.
 
 See the [repository map](agent_docs/project_structure.md) and
 [CHANGELOG.md](CHANGELOG.md).

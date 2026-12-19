@@ -57,6 +57,20 @@ class BundleInfoTest(unittest.TestCase):
             "subsections": [{"heading": "Fixed", "entries": items[:5]}],
         }])
 
+    def test_empty_unreleased_does_not_hide_latest_release(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "plugin.json").write_text('{"name":"z80-skills","version":"1.0.0"}', encoding="utf-8")
+            (root / "CHANGELOG.md").write_text(
+                "## [Unreleased]\n\n## [1.0.0]\n\n### Added\n\n- Latest change.\n"
+                "\n## [0.9.0]\n\n### Added\n\n- Older change.\n",
+                encoding="utf-8",
+            )
+            proc = run_cli("--root", str(root), "--changelog", "--commits", "0")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Latest change.", proc.stdout)
+            self.assertNotIn("Older change.", proc.stdout)
+
     def test_real_repo_changelog_all_no_commits(self) -> None:
         manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
         proc = run_cli("--changelog", "--all", "--commits", "0")

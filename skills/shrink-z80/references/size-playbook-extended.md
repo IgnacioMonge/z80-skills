@@ -68,11 +68,18 @@ When the target matrix includes Next and policy allows Z80N:
 ## F. Compression and asset pipelines (net accounting)
 
 - Codecs to compare when tooling exists:
-  - **ZX0 / Salvador**: standard 68 B Z80 depacker; [Salvador](https://github.com/emmanuel-marty/salvador) produces ZX0 bitstreams orders of magnitude faster during builds.
+  - **ZX0**. Keep the project's packer, direction, flags and reader as the control.
+    Identify Classic v1 (69 B here) versus v2 (68 B) from the code. Match that
+    format when trying [Salvador](https://github.com/emmanuel-marty/salvador)
+    or [TramaZX](../../../tools/tramazx/README.md) with the existing reader.
+  - **TramaZX Compact**. For many independent forward streams, compare a
+    shared end marker per reader. For related assets also try a dictionary
+    immediately before the output. Follow the procedure below.
   - **ZX2 / ZX5**: `ZX2` drops to ~48–56 B depacker for extreme tiny-resident budgets (lower ratio on large blobs); `ZX5` adds multi-offset matching (88 B std / 158 B turbo, **clobbers `HL'`**: unsafe across BASIC/ISR unless owned).
   - **upkr** (`exoticorn/upkr` + Ped7g Z80 depacker): LZ + rANS achieving Shrinkler-class ratios (supersedes Shrinkler on Z80), at the cost of much slower decompression and probability-state RAM workspace.
   - **apultra / LZ48 / LZ49 / LZSA / Exomizer / megaLZ / Bitfire-style**: `apultra` (optimal aPLib); `LZ48`/`LZ49` (~83–110 B depackers) and `LZSA1` favor maximum decode speed when load CPU time dominates. Prefer what the **project already ships**.
 - Net_storage = original - (packed + decoder share + call glue).
+  Include stored dictionaries, tables and alignment in packed bytes once.
   Report exclusive workspace/stack separately as RAM_peak_delta; never fold
   storage and peak-RAM domains or report packed size alone.
 - In-place decompress into screen or into a buffer that becomes gameplay RAM
@@ -82,6 +89,27 @@ When the target matrix includes Next and policy allows Z80N:
   interpreter once; reject if only 1-2 streams exist.
 - Generate assets at build time (PC tools) rather than shipping general
   runtime editors/packers.
+
+### Comparing TramaZX with ZX0
+
+1. Resolve `$SKILL_DIR/../../tools/tramazx` from the physical skill path.
+   Use the [build commands and ASM examples](../../../tools/tramazx/README.md)
+   in the disposable worktree required by `hard-contract.md`. Keep original
+   inputs and outputs intact.
+   If the loader is fixed, compare only its matching forward mode (default
+   Classic or `--v2`) without a new prefix. Keep ZX0 for backwards streams.
+2. If the reader can change, try `--compact 2` on small blocks and a larger
+   marker on long-distance matches. Compare totals for one N per reader.
+   Use `DEFINE TRAMAZX_END N` on the ZX. Start with 73 B. Use `DEFINE TRAMAZX_SHORT`
+   (69 B) only if **every** block passes `--compact N --short` in the build.
+3. If related blocks share a stable destination, train on the PC with
+   `--train <limit> <dict> <samples...>` and repack with `--dict <dict>`.
+   Prove the exact prefix stays mapped through `DE-1` for every call.
+   Charge its storage once per copy and report its live RAM separately.
+4. Verify each block with its actual ASM reader, including delta, end pointers,
+   output bounds, stack and bank mapping. Compare rebuilt artifacts, peak RAM
+   and decode time. A smaller stream alone cannot establish a freed bank.
+   Keep the existing format on a tie or if a required check fails.
 
 ### Compressibility-oriented code layout
 

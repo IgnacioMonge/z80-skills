@@ -252,6 +252,15 @@ def main() -> int:
         assert "[decoder-present]" in out
         assert "[multi-decoder-smell]" not in out
 
+        one_dec.write_text("  call tramazx_compact\n  ret\n", encoding="ascii")
+        out = run(str(SKILL / "scripts" / "preflight_scan.py"), str(one_dec))
+        assert "compression_pipeline:" in out
+        out = run(str(SKILL / "scripts" / "z80_pattern_scan.py"), str(one_dec))
+        assert "[decoder-present]" in out and "[multi-decoder-smell]" not in out
+
+        one_dec.write_text('  incbin "sprites.tzc"\n', encoding="ascii")
+        assert "compression_pipeline:" in run(str(SKILL / "scripts" / "preflight_scan.py"), str(one_dec))
+
         two_dec = root / "two_dec"
         two_dec.mkdir()
         (two_dec / "a.asm").write_text("  call dzx0_standard\n  ret\n", encoding="ascii")
@@ -292,6 +301,8 @@ def main() -> int:
         trig_block = auto_out.split("[auto_triggers]", 1)[1]
         for expected in ("z88dk_crt_pragmas:", "sdcc_abi_levers:", "z80n_next_surface:", "compression_pipeline:"):
             assert expected in trig_block, trig_block
+        (auto_dir / "Makefile").write_text("PACK = TramaZX.exe\n", encoding="ascii")
+        assert "compression_pipeline:" in run(str(SKILL / "scripts" / "preflight_scan.py"), str(auto_dir))
 
         # --- P3: freshness per-unit + net checker ---
         per_unit = root / "per_unit"

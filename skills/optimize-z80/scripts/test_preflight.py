@@ -193,6 +193,19 @@ class PreflightTest(unittest.TestCase):
             self.assertEqual(data["sources"][".asm"], 0)
             self.assertEqual(data["artifacts"]["generated_asm"], ["tmp/old.asm"])
 
+    def test_tramazx_recommends_asset_review(self):
+        for name, line in (
+            ("Makefile", "PACK = TramaZX.exe"),
+            ("read.asm", "call tramazx_compact"),
+            ("read.asm", "call dzx0_classic"),
+            ("asset.asm", 'incbin "sprites.tzc"'),
+        ):
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / name).write_text(line, encoding="ascii")
+                data = json.loads(subprocess.check_output([sys.executable, str(MODULE), tmp, "--json"], text=True))
+                self.assertIn("compression", data["content_hints"])
+                self.assertIn("references/asset-representation.md", {r["ref"] for r in data["recommended_references"]})
+
     def test_detects_compression_and_bitint_hints(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

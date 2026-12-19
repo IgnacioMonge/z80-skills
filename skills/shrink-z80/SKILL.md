@@ -28,6 +28,9 @@ inspecting the target project. Analysis is read-only.
   require several smaller wins. Group below-threshold leads in one tail line.
 - Focused modes include `deadcode`, `dedup`, `micro`, `data`, `compress`,
   `refactor`, `arch`, `libpull`, `blackbelt` and `reserve`.
+- In `compress`, compare the current loader and original ZX0 with the
+  [bundled TramaZX PC compressor and Z80 readers](../../tools/tramazx/README.md)
+  when forward decoding fits. Follow the net accounting in the dispatcher.
 - `diverge` requests broad coverage with the same proof gates.
 - `agent` invokes `tools/shrink-agent/shrink_agent.py` only on an explicit
   request to apply savings or run the agent. Follow the census, decision and

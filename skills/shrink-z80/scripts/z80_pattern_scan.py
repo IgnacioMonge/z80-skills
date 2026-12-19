@@ -98,7 +98,7 @@ PRESENCE_PATTERNS: dict[str, tuple[str, str]] = {
         "IM2 or I-register load present — candidate only; ROM-hole requires vector page in ROM range + multi-target gate",
     ),
     "decoder-present": (
-        r"\b(dzx0|dzx7|zx0|zx7|deexo|aplib|unpletter|megalz|dehrust|unpack|decompress)\w*",
+        r"\b(dzx0|tramazx_compact|dzx7|zx0|zx7|deexo|aplib|unpletter|megalz|dehrust|unpack|decompress)\w*",
         "decompressor name present — candidate only; multi-decoder needs >=2 families (H26)",
     ),
 }
@@ -118,7 +118,8 @@ UPDE_LIKE_RE = re.compile(
 )
 
 DECODER_FAMILIES = {
-    "zx0": re.compile(r"\bdzx0|\bzx0\b", re.I),
+    # Classic and Compact are conditional entries in the same source file.
+    "zx0": re.compile(r"\bdzx0|\bzx0\b|\btramazx_compact\b", re.I),
     "zx7": re.compile(r"\bdzx7|\bzx7\b", re.I),
     "exo": re.compile(r"\bdeexo\b|\bexomizer\b", re.I),
     "aplib": re.compile(r"\baplib\b", re.I),

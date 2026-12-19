@@ -11,7 +11,8 @@ Record these items before a `scan`:
 - SDCC/z88dk convention flags such as `--sdcccall`, `--reserve-regs-iy`, `--max-allocs-per-node`, `--peep-asm`, `--list`
 - copt or peephole rules in the build
 - presence of `.map`, `.sym`, `.lst`, generated `.asm`, and split/overlay binaries
-- compression tooling already present: ZX0, ZX7, LZSA, RLE, generated assets
+- compression tools, readers and generated assets already present, including
+  ZX0 version/direction, TramaZX marker and dictionary, ZX7, LZSA and RLE
 - current `CODE`, `DATA`, `BSS`, stack-top, and stack-gap symbols if a `.map` exists
 - overlay or banked layout constraints
 - for standalone SDCC or sccz80, exact map/listing dialect and whether section/symbol/helper sizes are parser-recognized or manual-only

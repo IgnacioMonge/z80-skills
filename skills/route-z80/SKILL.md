@@ -33,7 +33,7 @@ and ask one focused question. Alternatives are not competing acceptance criteria
 | Map or reorganize ownership, dependencies, modules, source layout, banks, overlays, or runtime placement. | [`organize-z80`](../organize-z80/SKILL.md) |
 | Size or memory footprint is the sole acceptance metric; prove net byte savings. | [`shrink-z80`](../shrink-z80/SKILL.md) |
 | Improve acceptable behavior: identify bottlenecks and rank speed, size, RAM, rendering, latency, or competing metrics. | [`optimize-z80`](../optimize-z80/SKILL.md) |
-| An ordinary bounded fix whose cause is already established, implementation, review, refactor, test, build, source comment, agent instructions, or non-repository prose without a specialist evidence question. | [`workflow`](../workflow/SKILL.md) |
+| An ordinary bounded fix whose cause is already established, implementation (including wiring [TramaZX](../../tools/tramazx/README.md) into a loader), review, refactor, test, build, source comment, agent instructions, or non-repository prose without a specialist evidence question. | [`workflow`](../workflow/SKILL.md) |
 
 `Spectranext` is not shorthand for the ZX Spectrum Next platform. Generic Next
 products follow the product/workflow rows; changes to the cartridge pipeline

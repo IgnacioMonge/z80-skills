@@ -90,10 +90,18 @@ Separating streams may lose useful matches and duplicate headers or seeds.
 A compact, fast, backward or specialized decoder can change code size, stack,
 workspace and time while reading the same format. A codec name alone does not
 identify the implementation being measured. Pin the exact compressor/decoder
-pair, version and options; reject mismatched bitstreams before benchmarking. For
-ZX0 streams, [Salvador](https://github.com/emmanuel-marty/salvador) produces
-ZX0-compatible optimal bitstreams orders of magnitude faster during builds than
-the original reference packer (still pin bitstream version/flags).
+pair, version and options. Reject mismatched bitstreams before benchmarking.
+
+For ZX0, benchmark the project's original tool and reader first. Compare
+[Salvador](https://github.com/emmanuel-marty/salvador) or the bundled
+[TramaZX PC compressor and ASM readers](../../../tools/tramazx/README.md)
+in the matching forward version. Separate host packing time from target
+latency. With control over the reader, try Compact for many short streams
+and a shared prefix for similar frames. Follow the
+[TramaZX comparison procedure](../../shrink-z80/references/size-playbook-extended.md#comparing-tramazx-with-zx0).
+Measure the actual access pattern, including I/O, paging, prefix setup,
+worst-case decode time and deadlines. Keep ZX0 if the trade breaks the
+frame budget or the loader must accept standard ZX0 files.
 
 In-place decoding requires a proven overlap layout for the chosen direction.
 Use the packer's reported safety margin where applicable; backward decoding is

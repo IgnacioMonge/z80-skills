@@ -209,7 +209,8 @@ def parse_changelog_sections(text: str) -> list[dict[str, Any]]:
         non_empty_subs = [sub for sub in sec.subsections if sub["entries"]]
         if not non_empty_subs and sec.intro_lines:
             non_empty_subs = [{"heading": None, "entries": [" ".join(sec.intro_lines)]}]
-        result.append({"heading": sec.heading, "subsections": non_empty_subs})
+        if non_empty_subs:
+            result.append({"heading": sec.heading, "subsections": non_empty_subs})
     return result
 
 
@@ -381,7 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--sections",
         type=positive_int,
         default=1,
-        help="Number of top-level changelog sections to include (default: 1).",
+        help="Number of non-empty changelog sections to include (default: 1).",
     )
     parser.add_argument(
         "--commits",

@@ -45,8 +45,9 @@ queue, not confirmed savings.
 - `dedup`: literal/repeated-sequence scanners; separate source duplicates from
   generated echoes.
 - `micro`: `asm-micro.md`, `z80-byte-evidence.md`, pattern scanner.
-- `data` / `compress`: literal scan, `high-impact.md`, current asset
-  measurements, and `external-research.md` only when the trigger fires.
+- For `data` / `compress`, use the literal scan, `high-impact.md` and current
+  asset measurements. Follow [compression and asset pipelines](size-playbook-extended.md#f-compression-and-asset-pipelines-net-accounting)
+  for ZX0 and TramaZX. Use `external-research.md` only when the trigger fires.
 - `arch` / `refactor`: `high-impact.md` plus `arch-data` and any
   evidence-selected companion lane.
 - `libpull`: `c-patterns.md`, map, generated code, and libpull scanners.

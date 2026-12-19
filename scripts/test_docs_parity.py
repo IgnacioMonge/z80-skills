@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SHRINK_AGENT_DIR = ROOT / "tools" / "shrink-agent"
+TRAMAZX_DIR = ROOT / "tools" / "tramazx"
 LANG_FILES = (
     ("en", "README.md"),
     ("es", "README.es.md"),
@@ -105,8 +106,10 @@ class DocsParityTest(unittest.TestCase):
 
     def test_all_local_links_and_internal_anchors_resolve(self) -> None:
         slug_cache: dict[Path, set[str]] = {}
-        for base_dir in (ROOT, SHRINK_AGENT_DIR):
-            for _, filename in LANG_FILES:
+        for base_dir in (ROOT, SHRINK_AGENT_DIR, TRAMAZX_DIR):
+            for lang, filename in LANG_FILES:
+                if base_dir == TRAMAZX_DIR and lang not in {"en", "es"}:
+                    continue
                 doc_path = base_dir / filename
                 text = strip_fenced_blocks(doc_path.read_text(encoding="utf-8"))
                 targets = LINK_RE.findall(text)
@@ -143,6 +146,8 @@ class DocsParityTest(unittest.TestCase):
                     continue
                 self.assertIn(f"({sibling})", root_doc, (filename, sibling))
             self.assertIn(f"(tools/shrink-agent/{filename})", root_doc, filename)
+            guide = filename if (TRAMAZX_DIR / filename).is_file() else "README.md"
+            self.assertIn(f"(tools/tramazx/{guide})", root_doc, filename)
 
             tool_doc = (SHRINK_AGENT_DIR / filename).read_text(encoding="utf-8")
             for sibling in all_filenames:
@@ -170,6 +175,16 @@ class DocsParityTest(unittest.TestCase):
                 self.assertIn(host, text, (filename, host))
             for skill in ALL_SKILLS:
                 self.assertIn(skill, text, (filename, skill))
+
+    def test_tramazx_guides_share_commands_and_asm(self) -> None:
+        en = (TRAMAZX_DIR / "README.md").read_text(encoding="utf-8")
+        es = (TRAMAZX_DIR / "README.es.md").read_text(encoding="utf-8")
+        self.assertIn("(README.es.md)", en)
+        self.assertIn("(README.md)", es)
+        for language in ("powershell", "asm"):
+            blocks = re.compile(rf"^```{language}\n(.*?)^```", re.M | re.S)
+            self.assertTrue(blocks.findall(en), language)
+            self.assertEqual(blocks.findall(en), blocks.findall(es), language)
 
     def test_shrink_agent_readmes_share_structure_and_key_config(self) -> None:
         en_h2 = top_h2_headings(

@@ -1,0 +1,195 @@
+"""Assemble the forward decoders and run them at the compressor's reported delta."""
+
+import argparse
+from pathlib import Path
+from random import Random
+import re
+import subprocess
+import tempfile
+
+from z80 import Z80Machine
+
+
+ASM = Path(__file__).resolve().parents[1] / "z80"
+ORG, DEST, STACK, STOP = 0x1000, 0x2000, 0xFE00, 0x1100
+NOISE = Random(128).randbytes(32640)
+SAMPLES = (
+    b"X",
+    bytes(range(256)),
+    b"A" * 512,
+    b"ababcabcabc!bcabcabc",
+    bytes(range(256)) * 3,
+    b"ZX" * 256 + bytes(range(256)),
+    bytes(range(256)) + b"!" * 1800 + bytes(range(256)),
+    NOISE[:32512] + NOISE[:128],
+    NOISE + NOISE[:128],
+)
+
+
+def assemble(name, temp, marker=None, short=False):
+    binary = temp / "decoder.bin"
+    setup = f"    define TRAMAZX_END {marker}\n" if marker else ""
+    if short:
+        setup += "    define TRAMAZX_SHORT\n"
+    source = "dzx0_classic" if marker else name
+    subprocess.run(
+        ["sjasmplus", "--nologo", "--msg=war", f"--raw={binary}", "-"],
+        cwd=ASM,
+        input=f'{setup}    org {ORG}\n    include "{source}.asm"\n    assert {name} == {ORG}\n',
+        text=True,
+        check=True,
+    )
+    return binary.read_bytes()
+
+
+def check(code, raw, packed, delta, dictionary=b""):
+    cpu = Z80Machine()
+    end = DEST + len(raw)
+    cpu.pc, cpu.sp = ORG, STACK
+    cpu.ix, cpu.iy = 0x1234, 0x5678
+    cpu.hl, cpu.de = end + delta - len(packed), DEST
+    cpu.memory[:] = b"\xa5" * 65536
+    cpu.set_memory_block(ORG, code)
+    if dictionary:
+        assert cpu.hl >= DEST
+        cpu.set_memory_block(DEST - len(dictionary), dictionary)
+    cpu.set_memory_block(cpu.hl, packed)
+    cpu.set_memory_block(STACK, STOP.to_bytes(2, "little"))
+    expected = bytearray(cpu.memory)
+    expected[DEST:end] = raw
+    cpu.set_breakpoint(STOP)
+    for _ in range(30):
+        cpu.run()
+        if cpu.pc == STOP:
+            break
+    assert (cpu.pc, cpu.sp, cpu.hl, cpu.de) == (STOP, STACK + 2, end + delta, end)
+    assert (cpu.ix, cpu.iy) == (0x1234, 0x5678)
+    # Only the two scratch words below the return address may also change.
+    expected[STACK - 4 : STACK] = cpu.memory[STACK - 4 : STACK]
+    assert cpu.memory == expected
+
+
+def check_dictionary(exe, temp):
+    a, b, d = (temp / name for name in ("a", "b", "dict"))
+    a.write_bytes(NOISE[:1024])
+    b.write_bytes(NOISE[16:1040])
+    subprocess.run([exe, "--train", "1000", d, a, b], check=True)
+    dictionary = d.read_bytes()
+    assert 0 < len(dictionary) <= 1000
+    subprocess.run([exe, "-f", "--train", "1000", d, b, a], check=True)
+    assert d.read_bytes() == dictionary
+    packed = temp / "out"
+    for name, flags, marker, short in (
+        ("dzx0_classic", [], None, False),
+        ("dzx0_v2", ["--v2"], None, False),
+        ("tramazx_compact", ["--compact", "2"], 2, False),
+        ("tramazx_compact", ["--compact", "17", "--short"], 17, True),
+    ):
+        code = assemble(name, temp, marker, short)
+        if short:
+            assert len(code) == 69
+        for raw in (
+            dictionary[:200],
+            dictionary[-200:],
+            NOISE[4096:4300],
+            b"x" * 255,
+            b"X" + dictionary[-10:] + b"X" + dictionary[-10:],
+        ):
+            a.write_bytes(raw)
+            msg = subprocess.check_output(
+                [exe, "-f", *flags, "--dict", d, a, packed], text=True
+            )
+            delta = int(re.search(r"\(delta (\d+)\)", msg)[1])
+            if raw == dictionary[:200]:
+                assert (
+                    packed.stat().st_size < 16
+                )  # A real match before the output buffer.
+            check(code, raw, packed.read_bytes(), delta, dictionary)
+    for bad in (
+        ["-f", "--dict", d, a, d],
+        ["-f", "--train", "1000", a, a, b],
+        ["--train", "0", packed, a, b],
+        ["--dict", d, a, packed],
+    ):
+        assert subprocess.run([exe, *bad], capture_output=True).returncode
+        assert d.read_bytes() == dictionary and a.read_bytes() == raw
+    print(
+        "Dictionary training, boundary matches, overlap and 69-byte short reader passed"
+    )
+
+
+def check_short(exe, temp):
+    code = assemble("tramazx_compact", temp, 2, short=True)
+    source, packed = temp / "input", temp / "input.tzc"
+    flags = [exe, "-f", "--compact", "2"]
+    for raw in (bytes(range(255)), b"X" * 256, NOISE[:128] + NOISE[:80]):
+        source.write_bytes(raw)
+        msg = subprocess.check_output([*flags, "--short", source], text=True)
+        stream = packed.read_bytes()
+        check(code, raw, stream, int(re.search(r"\(delta (\d+)\)", msg)[1]))
+        subprocess.check_output([*flags, source])
+        assert packed.read_bytes() == stream
+    for raw in (bytes(range(256)), b"X" * 257, NOISE[:129] + NOISE[:80]):
+        source.write_bytes(raw)
+        result = subprocess.run([*flags, "--short", source], capture_output=True)
+        assert result.returncode and b"full Compact reader" in result.stderr
+        assert packed.read_bytes() == stream
+    print("Short reader length, distance, stream identity and rejection checks passed")
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Run without -O to enable test assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compressor", required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        temp = Path(directory)
+        source = temp / "sample"
+        for name, size, flags in (
+            ("dzx0_classic", 69, []),
+            ("dzx0_v2", 68, ["--v2"]),
+            ("tramazx_compact", 73, ["--compact", "2"]),
+            ("tramazx_compact", 73, ["--compact", "16"]),
+            ("tramazx_compact", 73, ["--compact", "255"]),
+        ):
+            packed = source.with_suffix(".tzc" if "--compact" in flags else ".zx0")
+            code = assemble(name, temp, flags[1] if len(flags) == 2 else None)
+            assert len(code) == size, name
+            for raw in SAMPLES:
+                source.write_bytes(raw)
+                result = subprocess.run(
+                    [args.compressor, "-f", *flags, source],
+                    stdout=subprocess.PIPE,
+                    text=True,
+                    check=True,
+                )
+                match = re.search(r"\(delta (\d+)\)", result.stdout)
+                assert match, result.stdout
+                check(code, raw, packed.read_bytes(), int(match[1]))
+            print(f"{name}: {size} bytes, {len(SAMPLES)} overlap tests passed")
+
+        for args_bad in (
+            ["-f", source, source],
+            [source, packed],
+            ["-f", "--compact", "1", source],
+            ["-f", "--compact", "256", source],
+            ["-f", "--v2", "--compact", "2", source],
+            ["-f", "--compact", "2", "--compact", "3", source],
+            ["-f", "--short", source],
+            ["-f", "--short", "--v2", source],
+        ):
+            result = subprocess.run([args.compressor, *args_bad], capture_output=True)
+            assert result.returncode != 0 and source.read_bytes() == SAMPLES[-1]
+        for size in (0, 65536):
+            source.write_bytes(bytes(size))
+            result = subprocess.run(
+                [args.compressor, "-f", source, packed], capture_output=True
+            )
+            assert result.returncode != 0
+        check_short(args.compressor, temp)
+        check_dictionary(args.compressor, temp)
+
+
+if __name__ == "__main__":
+    main()

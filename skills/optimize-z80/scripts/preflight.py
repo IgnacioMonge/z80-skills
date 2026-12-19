@@ -249,7 +249,10 @@ def content_hints(files: list[Path]):
             hardware.add("128k-family")
         if re.search(r"\b(?:nextreg|zxnext|specnext)\b|(?<![\w+])\+zxn\b|\bz80n\b", t):
             hints.add("next")
-        if re.search(r"\b(?:zx0|zx7|zx2|zx5|upkr|salvador|lzsa[12]?|apultra|lz48|lz49|exomizer)\b", t):
+        if re.search(
+            r"\b(?:zx0|dzx0\w*|tramazx(?:_compact|_end|_short)?|zx7|zx2|zx5|upkr|salvador|"
+            r"lzsa[12]?|apultra|lz48|lz49|exomizer)\b|\.tzc\b", t
+        ):
             hints.add("compression")
         if re.search(r"\b(?:clib_opt_printf|clib_malloc_heap_size|clib_stdio_heap_size|clib_exit_stack_size|crt_enable_restart)\b", t):
             hints.add("z88dk-crt-pragmas")
@@ -325,6 +328,7 @@ def detect_build_hints(root: Path, files: list[Path], policy):
         "zesarux",
         "profile2map",
         "salvador",
+        "tramazx",
         "upkr",
         "strop",
         "upeepz80",

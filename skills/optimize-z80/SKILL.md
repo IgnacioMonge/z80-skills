@@ -82,7 +82,7 @@ reports the limitation.
 | C lowering or ABI | `references/c-to-asm.md` or `references/z88dk-sdcc-abi.md` |
 | Loops, traversal or math | `references/loops-and-data.md`, `references/arithmetic.md` or `references/demoscene-math.md` |
 | Rendering or collision | `references/generated-rendering.md` or `references/simulation-and-collision.md` |
-| Decoding, audio buffers or sync data | `references/asset-representation.md`, `references/audio-and-frame-queues.md` or `references/timeline-assets.md` |
+| Decoding (including ZX0 and TramaZX), audio buffers or sync data | `references/asset-representation.md`, `references/audio-and-frame-queues.md` or `references/timeline-assets.md` |
 | Toolchain experiment | `references/toolchain.md` |
 | Research trigger, catalogue gap or requested examples | `references/external-research.md`, `references/technique-coverage.md` or `references/usage-examples.md`, respectively |
 

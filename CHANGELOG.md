@@ -2,8 +2,17 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
 ### Added
 
+- [TramaZX](tools/tramazx/README.md) compresses on the PC for ZX0 Classic,
+  ZX0 v2 or Compact on the Z80. It reports overlap margins, trains shared
+  dictionaries and checks streams for the 69-byte Compact reader with
+  `--short`. The general Compact reader takes 73 bytes. `shrink-z80` and
+  `optimize-z80` detect the tool and guide comparisons with original ZX0.
+  English and Spanish guides include tested ASM examples, a 293-block
+  NetChess benchmark and a separate check of 240 dictionary-backed images.
 - A read-only `debug-z80` evaluation compares two Spectrum TAP images with
   identical machine code and grades the diagnosis against their load addresses
   and observed return values.
@@ -45,6 +54,8 @@
 
 ### Fixed
 
+- The bundle changelog command shows the latest release when `Unreleased`
+  has no entries after a publication.
 - Audit and shrink scanners find sources and maps inside explicitly selected
   worktrees while skipping excluded directories below the requested root.
 - `optimize-z80` checks build recipes for target flags, excludes generated
@@ -324,5 +335,6 @@
   and reject an invalid supplied root without silently selecting another client.
 - Audit reports place findings before profile details outside preflight mode.
 
-[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.9.0...main
+[Unreleased]: https://github.com/IgnacioMonge/z80-skills/compare/v0.10.0...main
+[0.10.0]: https://github.com/IgnacioMonge/z80-skills/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/IgnacioMonge/z80-skills/releases/tag/v0.9.0

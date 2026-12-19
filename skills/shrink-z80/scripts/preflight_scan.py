@@ -17,6 +17,8 @@ from scan_common import (
     resolve_scope,
 )
 
+ZX0_OR_TRAMAZX = r"\b(?:dzx0\w*|tramazx(?:_compact|_end|_short)?)\b|\.tzc\b"
+
 PATTERNS = {
     "build_flags": [
         r"\bzcc\b", r"\bzsdcc\b", r"\bsdcc\b", r"\bsccz80\b", r"-compiler=sdcc", r"-compiler=sccz80",
@@ -31,7 +33,7 @@ PATTERNS = {
     "artifacts_and_rules": [
         r"\.map\b", r"\.lst\b", r"\.lis\b", r"\.sym\b", r"\.opt\b", r"\.rul\b",
         r"\.rel\b", r"\.ihx\b", r"\.lk\b", r"\.noi\b", r"\.mem\b",
-        r"CRT_STACK_SIZE", r"z88dk-zx0", r"z88dk-zx7", r"\bzx0\b", r"\bzx7\b",
+        r"CRT_STACK_SIZE", r"z88dk-zx0", r"z88dk-zx7", r"\bzx0\b", r"\bzx7\b", ZX0_OR_TRAMAZX,
         r"\blzsa\b", r"\brle\b", r"\bupkr\b", r"\bsalvador\b", r"\bzx2\b",
         r"\bzx5\b", r"\bapultra\b", r"\blz48\b", r"\blz49\b", r"\bexomizer\b",
         r"\bnextreg\b",
@@ -74,7 +76,7 @@ def scan_preflight(files: list[Path], base: Path) -> tuple[dict[str, list[str]],
         if re.search(r"(?<![\w+])\+zxn\b|\bz80n\b|\bnextreg\b", text, re.IGNORECASE):
             has_z80n = True
         if re.search(
-            r"\b(?:z88dk-zx[07]|zx0|zx7|zx2|zx5|upkr|salvador|lzsa[12]?|apultra|lz48|lz49|exomizer|rle)\b",
+            ZX0_OR_TRAMAZX + r"|\b(?:z88dk-zx[07]|zx0|zx7|zx2|zx5|upkr|salvador|lzsa[12]?|apultra|lz48|lz49|exomizer|rle)\b",
             text,
             re.IGNORECASE,
         ):
