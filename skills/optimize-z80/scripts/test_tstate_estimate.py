@@ -123,6 +123,19 @@ class TstateEstimateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.count("match:"), 4)
 
+    def test_annotation_audit_checks_the_named_branch(self):
+        valid = self.run_audit("jr nz,loop ; taken 12T\njr nz,loop ; not-taken 7T\n")
+        self.assertEqual(valid.returncode, 0, valid.stdout)
+        self.assertEqual(valid.stdout.count("partial:"), 2)
+        invalid = self.run_audit("jr nz,loop ; taken 7T\njr nz,loop ; not taken 12T\n")
+        self.assertEqual(invalid.returncode, 1, invalid.stdout)
+        self.assertEqual(invalid.stdout.count("mismatch:"), 2)
+
+    def test_annotation_audit_rejects_invalid_or_ambiguous_timings(self):
+        result = self.run_audit("jr pe,loop ; 12/7T\nnop : nop ; 99T\nnop : nop ; ordinary comment\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.stdout.count("unknown:"), 2)
+
     def test_annotation_audit_named_semicolon_requires_units(self):
         result = self.run_audit("jr nz,target ; taken 12T; not-taken 7T\n")
         self.assertEqual(result.returncode, 0)

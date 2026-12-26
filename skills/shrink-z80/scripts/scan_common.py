@@ -254,27 +254,28 @@ def strip_c_comments(line: str, in_block: bool) -> tuple[str, bool]:
     return "".join(out), in_block
 
 
-def active_c_lines(lines: list[str]) -> list[tuple[int, str]]:
-    # Each frame is (parent_active, any_branch_taken, current_active).
+def active_c_lines(lines: list[str], *, all_possible: bool = False) -> list[tuple[int, str]]:
+    # Each frame is (parent_active, remaining_branches_excluded, current_active).
     stack: list[tuple[bool, bool, bool]] = [(True, True, True)]
     in_block = False
     out: list[tuple[int, str]] = []
     for lineno, raw in enumerate(lines, start=1):
         line, in_block = strip_c_comments(raw, in_block)
         stripped = line.strip().lower()
-        parent_active = stack[-1][2]
-        if re.match(r"#\s*if\s+(?:0|false)\b", stripped):
-            stack.append((parent_active, False, False))
-            continue
-        if re.match(r"#\s*if(?:def|ndef)?\b", stripped):
-            stack.append((parent_active, parent_active, parent_active))
-            continue
-        if re.match(r"#\s*elif\b", stripped):
-            if len(stack) > 1:
-                parent, taken, _ = stack[-1]
-                is_zero = bool(re.match(r"#\s*elif\s+(?:0|false)\b", stripped))
-                take = False if is_zero else (parent and not taken)
-                stack[-1] = (parent, taken or take, take)
+        branch = re.match(r"#\s*(if|ifdef|ifndef|elif)\b(.*)", stripped)
+        if branch:
+            directive, expr = branch.groups()
+            if directive != "elif":
+                stack.append((stack[-1][2], False, False))
+            elif len(stack) == 1:
+                continue
+            parent, taken, _ = stack[-1]
+            condition = expr.strip() if directive in {"if", "elif"} else ""
+            # Dependency scans must keep alternatives until a branch is certain.
+            disabled = condition == "0" or (not all_possible and condition == "false")
+            take = parent and not taken and not disabled
+            certain = take and (not all_possible or condition == "1")
+            stack[-1] = (parent, taken or certain, take)
             continue
         if re.match(r"#\s*else\b", stripped):
             if len(stack) > 1:
@@ -290,10 +291,10 @@ def active_c_lines(lines: list[str]) -> list[tuple[int, str]]:
     return out
 
 
-def active_source_lines(path: Path, lines: list[str]) -> list[tuple[int, str]]:
+def active_source_lines(path: Path, lines: list[str], *, all_possible: bool = False) -> list[tuple[int, str]]:
     suffix = path.suffix.lower()
     if suffix in C_EXTS:
-        return active_c_lines(lines)
+        return active_c_lines(lines, all_possible=all_possible)
     if suffix in ASM_EXTS:
         return [(lineno, ASM_COMMENT_RE.sub("", line)) for lineno, line in enumerate(lines, start=1)]
     return [(lineno, line) for lineno, line in enumerate(lines, start=1)]
@@ -353,13 +354,15 @@ def parse_address(
 def parse_symbol_line(
     line: str,
     sym_base: str = "auto",
+    *,
+    is_map: bool = False,
 ) -> tuple[str, int, str, str] | None:
     line = line.strip()
     if not line or line.startswith((";", "#")):
         return None
     match = MAP_SYMBOL_RE.match(line)
     if match:
-        addr, base = parse_address(match.group(2), default_hex=True)
+        addr, base = parse_address(match.group(2), default_hex=is_map, sym_base=sym_base)
         return match.group(1), addr, "map-equals", base
     match = SYM_EQU_RE.match(line)
     if match:
@@ -386,10 +389,11 @@ def load_symbol_table(
     formats: Counter[str] = Counter()
     bases: Counter[str] = Counter()
     duplicates: dict[str, set[int]] = {}
+    is_map = symbol_path.suffix.lower() == ".map"
     for line in symbol_path.read_text(encoding="utf-8", errors="ignore").splitlines():
         if runtime_only and not map_symbol_is_runtime(line):
             continue
-        parsed = parse_symbol_line(line, sym_base)
+        parsed = parse_symbol_line(line, sym_base, is_map=is_map)
         if parsed is None:
             continue
         name, addr, fmt, base = parsed

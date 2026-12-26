@@ -93,8 +93,9 @@ The executor probes only the selected IP. Do not fall through to another
 remembered machine, because a reachable older host may be the wrong Spectrum.
 If the probe is not ready, report the exact failure with the device and IP used,
 tell the user to start the matching `.brzx` or `.brzxn` server, and ask them to
-compare that IP with the one shown on the Spectrum. When the executor suggests
-another IP carrying the same MAC, retry once with the exact command it prints.
+compare that IP with the one shown on the Spectrum. A suggested address from
+the neighbour cache is a hint. Retry once only after the user confirms the
+displayed IP for that device, keeping the original sources and options.
 
 The executor validates all named sources before probing, verifies an explicitly
 requested target and the identity of the answering machine, and locks the

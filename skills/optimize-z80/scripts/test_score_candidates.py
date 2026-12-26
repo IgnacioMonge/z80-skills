@@ -130,6 +130,14 @@ class ScoreCandidatesTest(unittest.TestCase):
         self.assertIn("structured evidence", prose["evidence_gate"])
         self.assertEqual(current["confidence"], "PROVEN")
 
+    def test_proven_rejects_empty_or_non_text_references(self):
+        for ref in (None, False, 0, {}, [], "  "):
+            with self.subTest(ref=ref):
+                card = {"kind": "measurement", "ref": ref, "current": True}
+                c = candidate(confidence="PROVEN", evidence=[card])
+                score_candidates.score(c, "balanced", set(), "")
+                self.assertEqual(c["confidence"], "SPECULATIVE")
+
     def test_release_maintainability_forbids_dangerous_tags_unless_explicitly_allowed(self):
         policy_data = {
             "constraints": {"maintainability": "release"},

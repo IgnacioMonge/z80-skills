@@ -255,7 +255,7 @@ Stop and reassess when:
   before handoff.
 - Inspect the full diff and status. Report passed, failed, blocked, and not-run
   checks separately.
-- When a canonical project map exists and the slice changes its mapped scope,
-  refresh its final map from verified source and artifacts or mark it stale.
+- When a slice changes a mapped boundary, report drift in the handoff.
+  Edit the map only under the [write gate](persistent-project-map.md#write-gate).
 - Leave no temporary worktrees, generated debris, or hidden configuration
   changes unless the user explicitly requests retention.

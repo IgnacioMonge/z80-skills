@@ -56,13 +56,16 @@ the verified development entry point by absolute path.
 
 ## Canonical Entry
 
-Route every request to start, resume, continue, or diagnose a consumer port
-through the external `port request` gate before port-specific edits. Treat its
+Route requests to start, resume, diagnose, or test a consumer port through
+the external `port request` gate before port-specific work. Treat its
 reported authority, manifest, state, and next command as current evidence.
 
 If the manifest is absent, perform intake only when the user requested starting
 or implementing the port. If it exists, follow the emitted state instead of
-inferring progress from file names or remembered output. Never reorder the
+inferring progress from file names or remembered output. If the gate emits
+`LOCAL_TEST_AVAILABLE` for an integrated target, follow the external maintenance
+procedure. Run `port local-test` only for an authorized local test. Its report
+cannot satisfy port acceptance or handoff. Never reorder the
 commit, gate run, hardware validation, push, and handoff sequence defined by
 the external canon.
 

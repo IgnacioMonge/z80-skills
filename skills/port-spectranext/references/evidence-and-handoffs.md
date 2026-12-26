@@ -22,7 +22,10 @@ state emitted by `port request`.
 
 ## Physical Checkpoint
 
-Generate the hardware checklist only from the current passing gate report.
+For port acceptance, require the current passing gate report and the preview
+approval specified by the external canon before the physical checkpoint.
+Generate the checklist from that report. A local maintenance report cannot
+feed the acceptance checklist or handoff.
 Present the exact artifact identity and required cases, then stop for the user's
 physical results. Record `PASS` only from an explicit observation against that
 candidate and firmware; preserve failures and pending cases.

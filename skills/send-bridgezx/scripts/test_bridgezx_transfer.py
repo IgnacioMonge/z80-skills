@@ -108,6 +108,16 @@ def fake_api(**overrides: object) -> MODULE.BridgeZXAPI:
 
 
 class BridgeZXTransferTest(unittest.TestCase):
+    def test_blank_arguments_do_not_select_cwd_or_a_remembered_machine(self):
+        for values in ([""], ["--ip", "  ", str(SCRIPT)], ["--device", "", str(SCRIPT)]):
+            with self.subTest(values=values):
+                api = fake_api()
+                with self.assertRaises(MODULE.UsageError):
+                    MODULE.run(MODULE._parser().parse_args(values), api)
+                api.build_remote_path_map.assert_not_called()
+                api.probe.assert_not_called()
+                api.send_queue.assert_not_called()
+
     def test_last_ip_destination_and_detected_target_reach_one_queue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             first = Path(tmp) / "one.tap"
@@ -417,6 +427,10 @@ class DeviceRegistryTest(unittest.TestCase):
         self.assertIn("was not saved", err.getvalue())
 
     def test_listing_and_forgetting_need_no_sources_or_network(self) -> None:
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit) as exc:
+            MODULE._parser().parse_args(["--devices", "--forget", "next"])
+        self.assertEqual(exc.exception.code, MODULE.EXIT_USAGE)
+
         code, api, out, _err = self.run_with(sources=False, devices=True)
         self.assertEqual(code, 0)
         self.assertIn("classic: ip=192.0.2.10 target=classic", out)

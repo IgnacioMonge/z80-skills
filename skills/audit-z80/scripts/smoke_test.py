@@ -144,6 +144,14 @@ def main() -> int:
         assert "drawFast: $4000" in forced
         assert "stack_gap: 2457 bytes ($9999 - $9000)" in forced
 
+        amb_sym.write_text("__BSS_END_tail = 9000 ;\n__register_sp = 9999 ;\n", encoding="ascii")
+        assert "stack_gap: unverified" in run("map_summary.py", amb_sym)
+        assert "stack_gap: 999 bytes" in run("map_summary.py", amb_sym, "--sym-base", "decimal")
+        assert "stack_gap: 2457 bytes" in run("map_summary.py", amb_sym, "--sym-base", "hex")
+        numeric_map = root / "numeric.map"
+        numeric_map.write_bytes(amb_sym.read_bytes())
+        assert "stack_gap: 2457 bytes" in run("map_summary.py", numeric_map)
+
     print("smoke ok")
     return 0
 

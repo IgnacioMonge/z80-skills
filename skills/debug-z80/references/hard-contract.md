@@ -34,12 +34,14 @@ For every disposable command:
 1. Capture the primary tree's initial status and tracked diff. Preserve all
    pre-existing user work.
 2. Create a detached disposable worktree outside the primary tree at the same
-   revision. If relevant uncommitted source is part of the failure, mirror only
-   the declared in-scope state and record omissions.
+   revision. Mirror only relevant uncommitted changes and record omissions.
+   For a historical control, resolve the selected revision to its full commit
+   ID and use a separate detached worktree without the current changes.
 3. Invoke every build, test, measurement, emulator, instrumentation, or patch
    command through `<skill-dir>/../../scripts/run_in_worktree.py`, passing
    `--primary <primary-root> --worktree <worktree-root> -- <command>`.
-   Never pass the temporary directory as a wrapper `cwd`; a refused or
+   For the historical control only, insert `--expected-commit <full-sha>`
+   before `--`. Never pass the temporary directory as a wrapper `cwd`. A refused or
    unverifiable gate is not permission to retry in the primary tree.
 4. Do not copy credentials, private unrelated files, or undeclared user changes
    into the disposable tree.

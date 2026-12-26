@@ -28,9 +28,10 @@ Declare one effective class before workflow dispatch:
 - **disposable-worktree-only**: a bounded experiment that the canonical
   consumer candidate must not inherit. It cannot substitute for the manifest's
   declared port worktree or satisfy a pipeline gate.
-- **authorized primary-tree mutation**: only when the user requested starting,
-  implementing, or continuing the port and the external gate permits the next
-  operation. Limit edits to consumer-owned intake files and the declared seam.
+- **authorized primary-tree mutation**: for a requested start, implementation,
+  or continuation, limit edits to consumer-owned intake files and the declared
+  seam allowed by the gate. A requested local test of an integrated target
+  permits only the external maintenance command's outputs and ignored report.
 
 The most restrictive user, consumer, Spectranext, and workflow rule wins.
 Protected paths win over allowed paths. Never widen an allowlist to make a
@@ -52,12 +53,12 @@ at that boundary and ask for the missing authority.
 - Run the external entry point by absolute path from the consumer repository
   root. Reject execution from the Spectranext checkout or a consumer
   subdirectory.
-- Route start, resume, continuation, and pipeline diagnosis through `port
-  request` before edits. Run the emitted gate, not a reconstructed equivalent.
+- Route start, resume, pipeline diagnosis, and local testing through `port
+  request` before work. Run the emitted gate, not a reconstructed equivalent.
 - Treat host, unchanged Classic, Spectranext, capability, installer, and
   artifact checks as distinct. One passing target never proves another.
-- A passing command without a current report bound to the consumer commit and
-  artifact bytes is incomplete evidence.
+- Acceptance requires a current gate report bound to the consumer commit and
+  artifact bytes. Keep local maintenance evidence separate.
 - Emulator output and host mocks never replace required cartridge evidence.
   Only the user's observed physical result may change a hardware case from
   pending to passing.

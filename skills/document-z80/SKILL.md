@@ -123,7 +123,9 @@ Before finishing:
 
 1. Recheck changed claims against their repository sources.
 2. Validate local links, anchors, referenced paths, commands, and artifact
-   names; run an existing documentation or link check once when available.
+   names. For renamed pages or headings, check incoming links too, including
+   translated indexes. Preserve targets or report broken links outside the
+   authorized edit scope. Run an existing documentation or link check when available.
 3. Compare maintained translations for structural and factual parity when both
    are in scope.
 4. Inspect the final diff for accidental rewrites, duplicated facts, and stale

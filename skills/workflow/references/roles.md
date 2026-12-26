@@ -89,23 +89,20 @@ Map only delegation primitives to the active host runtime while keeping every
 rule in this file unchanged. Always inspect the live tool schema and runtime
 model catalog rather than hardcoding obsolete vendor model IDs:
 
-- **Generic subagent runtime:** check the live delegation tool schema, require
-  fresh context, inherit the main model or select the closest advertised tier
-  matching the assignment table, and resume existing workers rather than
-  spawning duplicates.
+- **Generic subagent runtime:** select the advertised tier for the assignment.
+  Inherit only a verified, permitted model when explicit selection is unavailable.
+  Resume existing workers for follow-ups.
 - **Codex:** use Codex's built-in agent types (`explorer` for Investigator,
   `worker` for Implementer, `default` for Verifier) with `fork_turns="none"`;
   select concrete model and reasoning effort from the live Codex catalog.
 - **Claude Code:** use the `Agent` tool (`Explore` for read-only Investigator,
   `general-purpose` for Implementer and Verifier with fresh context); put task
-  names in `description`, select an advertised model tier from the live catalog
-  matching the assignment table, and omit effort if not exposed (`effort: not
-  exposed by host`).
+  names in `description`, select the matching advertised tier, and omit effort
+  if unavailable unless the user pinned it.
 - **Gemini / Antigravity:** use `invoke_subagent` (`TypeName="research"` for
   Investigator, `TypeName="self"` for Implementer and Verifier), which starts
-  fresh context; put the role and task name in `Role`, default `Model` to
-  `"inherit"` unless the user requests an advertised tier (`"flash_lite"`,
-  `"flash"`, `"pro"`), and resume with `send_message` using `conversationId`.
+  fresh context. Put the role and task name in `Role`, select `Model` under the
+  same tier and inheritance rules, and resume with `send_message` using `conversationId`.
 - **Other runtimes (e.g., Grok Build or custom hosts):** use live delegation
   tools when exposed with the same fresh-context and disjoint-write
   boundaries; if subagents are unavailable, continue directly and report the

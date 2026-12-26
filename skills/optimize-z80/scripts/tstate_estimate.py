@@ -77,11 +77,7 @@ KNOWN_MNEMONICS = (
 )
 ANNOTATION_PAIR_RE = re.compile(r"(?<!\d)(\d+)\s*/\s*(\d+)\s*T(?:states?)?\b", re.I)
 ANNOTATION_SINGLE_RE = re.compile(r"(?<!\d)(\d+)\s*T(?:states?)?\b", re.I)
-ANNOTATION_NAMED_RE = re.compile(
-    r"(?:(?:not[- ]?taken\s*[:=]?\s*(\d+)\s*T[^,;]*(?:\s*[,;]\s*|\s+).*?taken\s*[:=]?\s*(\d+)\s*T)|"
-    r"(?:taken\s*[:=]?\s*(\d+)\s*T[^,;]*(?:\s*[,;]\s*|\s+).*?not[- ]?taken\s*[:=]?\s*(\d+)\s*T))",
-    re.I,
-)
+BRANCH_NAME_RE = re.compile(r"\b(not[- ]?)?taken\b\s*[:=]?\s*", re.I)
 
 # For conditional instructions, annotations use the conventional
 # taken/not-taken order.  The static estimator deliberately keeps its
@@ -381,24 +377,27 @@ def estimate(op, args):
 
 def annotation_status(op, args, comment):
     """Return (status, detail) for an inline T-state annotation."""
-    named = ANNOTATION_NAMED_RE.search(comment)
-    pair = ANNOTATION_PAIR_RE.search(comment) if not named else None
-    single = ANNOTATION_SINGLE_RE.search(comment) if not pair else None
-    named_branches = (
-        re.search(r"\btaken\b", comment, re.I)
-        and re.search(r"\bnot[- ]?taken\b", comment, re.I)
-    )
-    if named_branches and not named and not pair:
-        return "unknown", "named annotation is not computable"
-    if named:
-        # Named forms are accepted in either order but normalized to the
-        # canonical taken/not-taken tuple.
-        if named.group(1):
-            actual = (int(named.group(2)), int(named.group(1)))
-        else:
-            actual = (int(named.group(3)), int(named.group(4)))
-        pair = actual
-    if not pair and not single:
+    pair = ANNOTATION_PAIR_RE.search(comment)
+    singles = ANNOTATION_SINGLE_RE.findall(comment)
+    names = list(BRANCH_NAME_RE.finditer(comment))
+    if pair:
+        actual = (int(pair.group(1)), int(pair.group(2)))
+    elif len(names) == 2 and len(singles) == 2:
+        timings = {}
+        for name in names:
+            value = ANNOTATION_SINGLE_RE.match(comment, name.end())
+            if not value:
+                return "unknown", "named annotation is not computable"
+            branch = "not-taken" if name.group(1) else "taken"
+            timings[branch] = int(value.group(1))
+        if len(timings) != 2:
+            return "unknown", "duplicate branch name"
+        actual = (timings["taken"], timings["not-taken"])
+    elif len(singles) == 1 and len(names) <= 1:
+        actual = int(singles[0])
+    elif singles:
+        return "unknown", "ambiguous timing annotation"
+    else:
         if re.search(
             r"(?:\d+\s*(?:t[- ]?states?|cycles?)\b|"
             r"\b(?:t[- ]?states?|cycles?|taken|not[- ]?taken)\b\s*[:=]|"
@@ -408,6 +407,9 @@ def annotation_status(op, args, comment):
         ):
             return "unknown", "annotation is not computable"
         return None, "no recognizable T-state annotation"
+    estimate_value = estimate(op, args)
+    if estimate_value is None:
+        return "unknown", "opcode has no timing model"
     is_conditional = (
         op == "djnz"
         or (op == "ret" and args.strip().lower() in CONDITIONS)
@@ -423,21 +425,18 @@ def annotation_status(op, args, comment):
         expected = None
         label_kind = ""
     if expected is None:
-        actual = ((int(pair.group(1)), int(pair.group(2))) if hasattr(pair, "group") else pair) if pair else int(single.group(1))
-        estimate_value = estimate(op, args)
-        if estimate_value is None:
-            return "unknown", "opcode has no timing model"
         if isinstance(actual, tuple):
             status = "match" if actual == (estimate_value, estimate_value) else "mismatch"
             return status, "expected fixed %dT" % estimate_value
         return ("match" if actual == estimate_value else "mismatch"), "expected %dT" % estimate_value
-    if pair:
-        actual = ((int(pair.group(1)), int(pair.group(2))) if hasattr(pair, "group") else pair)
+    if isinstance(actual, tuple):
         return ("match" if actual == expected else "mismatch"), f"expected {expected[0]}/{expected[1]}T ({label_kind})"
-    actual = int(single.group(1))
     if expected[0] == expected[1] and actual == expected[0]:
         return "match", "expected %dT on either branch" % actual
-    return ("partial" if actual in expected else "mismatch"), f"expected {expected[0]}/{expected[1]}T ({label_kind})"
+    valid = actual in expected
+    if names:
+        valid = actual == expected[1 if names[0].group(1) else 0]
+    return ("partial" if valid else "mismatch"), f"expected {expected[0]}/{expected[1]}T ({label_kind})"
 
 def main():
     ap = argparse.ArgumentParser()
@@ -458,11 +457,13 @@ def main():
         if not parsed_list:
             continue
         comment = line.split(";", 1)[1] if ";" in line else ""
-        for idx, (op, rest) in enumerate(parsed_list):
-            if args.audit_annotations and comment and len(parsed_list) == 1:
-                status, detail = annotation_status(op, rest, comment)
-                if status:
-                    audit.append((n, status, line.strip(), detail))
+        if args.audit_annotations and comment:
+            status, detail = annotation_status(*parsed_list[0], comment)
+            if status:
+                if len(parsed_list) > 1:
+                    status, detail = "unknown", "annotation spans multiple instructions"
+                audit.append((n, status, line.strip(), detail))
+        for op, rest in parsed_list:
             branch_head, _ = split_args(rest)
             t = estimate(op, rest)
             if op in REPEAT:

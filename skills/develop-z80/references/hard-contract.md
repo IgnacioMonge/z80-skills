@@ -120,7 +120,7 @@ behavior `UNVERIFIED`.
 
 Call a task or milestone complete only when:
 
-- its linked acceptance checks pass or remaining failures are explicit;
+- its required acceptance checks pass for every affected target;
 - fresh artifacts correspond to the current source, target, configuration, and
   build recipe;
 - product behavior has inspectable evidence and required human feedback;

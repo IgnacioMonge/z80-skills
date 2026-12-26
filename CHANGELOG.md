@@ -4,6 +4,12 @@
 
 ### Changed
 
+- `route-z80` distinguishes a size regression investigation from byte recovery.
+  `port-spectranext` now separates local testing of an integrated target from
+  hardware acceptance and handoff.
+- `debug-z80` explains how to isolate a known-good historical revision.
+  `document-z80` checks incoming links after page or heading changes.
+  Workflow host adapters use the same model selection rules.
 - TramaZX Compact now takes 71 bytes with marker 255 and 68 bytes with
   marker 2 in short mode. Existing streams still work with the same marker.
 - TramaZX parses uniform blocks in linear time. Dictionary training skips
@@ -15,6 +21,16 @@
 
 ### Fixed
 
+- `send-bridgezx` rejects blank sources and machine selectors before probing.
+  Listing devices cannot remove one. A suggested IP needs user confirmation.
+- `audit-z80` respects the selected numeric base for assignments in symbol
+  files. `shrink-z80` tracks includes across uncertain C conditions when
+  checking artifact freshness.
+- `optimize-z80` rejects invalid proof references and flags wrong branch
+  costs, unsupported jumps and ambiguous multi-instruction timing comments.
+- `develop-z80` and `organize-z80` keep milestones and migrations open while
+  required checks are pending. `organize-z80` reports outdated maps in the
+  handoff unless the user authorized a map update.
 - TramaZX includes expansion in the reported overlap margin so even a
   growing stream fits at or above the destination address.
 - Best and Max retry a smaller prefix when short-reader distances may be

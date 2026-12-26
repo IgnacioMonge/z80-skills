@@ -82,11 +82,16 @@ TARGET_ALIASES = {"zx": "zx-spectrum"}
 PROOF_KINDS = {"measurement", "fresh-artifact", "trace", "test", "current-source"}
 
 
+def has_reference(item):
+    ref = item.get("ref") if isinstance(item, dict) else item
+    return isinstance(ref, str) and bool(ref.strip())
+
+
 def has_evidence(c):
     ev = c.get("evidence")
     if isinstance(ev, list):
-        return bool(ev)
-    return bool(str(ev or "").strip())
+        return any(has_reference(item) for item in ev)
+    return has_reference(ev)
 
 
 def has_current_proof(c):
@@ -96,7 +101,7 @@ def has_current_proof(c):
     return any(
         isinstance(item, dict)
         and str(item.get("kind", "")).strip().lower() in PROOF_KINDS
-        and bool(str(item.get("ref", "")).strip())
+        and has_reference(item)
         and item.get("current") is True
         for item in evidence
     )

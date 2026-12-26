@@ -71,10 +71,11 @@ def _parser() -> argparse.ArgumentParser:
         help="Send each source as a separate operation in argument order",
     )
     parser.add_argument("--quiet", action="store_true")
-    parser.add_argument(
+    management = parser.add_mutually_exclusive_group()
+    management.add_argument(
         "--devices", action="store_true", help="List registered machines and exit"
     )
-    parser.add_argument(
+    management.add_argument(
         "--forget", metavar="NAME", help="Remove a registered machine and exit"
     )
     return parser
@@ -190,8 +191,10 @@ def _select_machine(
 ) -> tuple[str, str | None]:
     """Return (ip, device name or None); the registry outranks the shared last_ip."""
     devices = _devices(config)
-    name = _device_name(args.device) if args.device else None
+    name = _device_name(args.device) if args.device is not None else None
     explicit = (args.ip or "").strip()
+    if args.ip is not None and not explicit:
+        raise UsageError("--ip cannot be blank")
     if name is None and not explicit and devices:
         last = str(config.get("last_ip") or "").strip()
         only = next(iter(devices)) if len(devices) == 1 else None
@@ -265,7 +268,7 @@ def _moved_hint(
     if elsewhere:
         return (
             f"'{name}' (MAC {mac}) may have moved to {elsewhere[0]}; "
-            f"retry once with --device {name} --ip {elsewhere[0]}"
+            f"confirm the displayed IP before retrying with --device {name} --ip {elsewhere[0]}"
         )
     if table.get(ip, mac) != mac:
         return f"{ip} now belongs to another host; '{name}' has changed IP"
@@ -297,7 +300,7 @@ def _manage(args: argparse.Namespace, api: BridgeZXAPI) -> int:
         )
     config = api.load_config()
     devices = _devices(config)
-    if args.forget:
+    if args.forget is not None:
         name = _device_name(args.forget)
         if name not in devices:
             raise UsageError(f"Unknown device '{name}'")
@@ -318,6 +321,8 @@ def _manage(args: argparse.Namespace, api: BridgeZXAPI) -> int:
 def _resolve_sources(values: Sequence[str], api: BridgeZXAPI) -> list[str]:
     sources: list[str] = []
     for value in values:
+        if not value.strip():
+            raise UsageError("Source path cannot be blank")
         path = Path(value).expanduser().resolve()
         if not path.exists():
             raise UsageError(f"Source not found: {path}")
@@ -371,7 +376,7 @@ def _send_operation(
 
 
 def run(args: argparse.Namespace, api: BridgeZXAPI) -> int:
-    if args.devices or args.forget:
+    if args.devices or args.forget is not None:
         return _manage(args, api)
     if not args.sources:
         raise UsageError("No sources given")

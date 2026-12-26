@@ -122,9 +122,9 @@ Do not call a phase complete until:
 - the intended responsibility has one clear owner;
 - dependency direction matches the approved design or a documented exception;
 - no public or placement contract changed unintentionally;
-- relevant builds and tests pass, or blocked checks are named;
+- required builds and tests pass for each affected target;
 - binary/map/timing differences are explained when applicable;
 - rollback remains possible;
-- an existing persistent map is updated to verified reality or explicitly
-  marked stale when the accepted slice changes its mapped scope;
+- any changed map scope is reconciled under the persistent-map write gate
+  or reported as `STALE` in the handoff;
 - the full diff and repository status have been inspected.

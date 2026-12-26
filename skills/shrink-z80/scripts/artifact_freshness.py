@@ -159,7 +159,7 @@ def declared_sources(sources: list[Path]) -> tuple[list[Path], set[str]]:
                         continue
                     if directory not in include_dirs:
                         include_dirs.append(directory)
-        for _, line in active_source_lines(source, lines):
+        for _, line in active_source_lines(source, lines, all_possible=True):
             effective_line = line.split("#", 1)[0] if build_file else line
             include = re.match(r'''\s*(?:#\s*include|include|incbin|binary)\s*(["'<])([^"'>]+)["'>]''', effective_line, re.I)
             refs = [include.group(2)] if include else []

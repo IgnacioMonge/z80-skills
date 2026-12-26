@@ -71,13 +71,14 @@ prototype code is not automatically production code.
 Require all of the following before declaring a milestone complete:
 
 1. The runnable or inspectable slice exists.
-2. Required technical criteria pass for every affected target or are explicitly
-   blocked/not run.
-3. Product criteria have observed evidence.
+2. Required technical criteria pass for every affected target.
+3. Required product criteria pass on observed behavior.
 4. Feel, usability, or visible trade-offs requiring human judgment are presented
    to the user as one concrete checkpoint question.
 5. The dossier, diff, repository status, residual risk, and rollback are current.
 
+Report any required `FAIL`, `BLOCKED`, or `NOT RUN` at the checkpoint. Keep the
+milestone open and preserve the auto-advance count until those checks pass.
 Pause after the checkpoint by default. Continue to another milestone only when
 the user explicitly authorizes it in the current session or the dossier's
 auto-advance session matches the current runtime session and its remaining count

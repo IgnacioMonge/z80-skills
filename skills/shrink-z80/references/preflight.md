@@ -62,6 +62,8 @@ If a value is unknown, say `unknown`. Do not fake precision.
   even outside the scope). Literal build `-I` directories resolve quoted and
   angle includes; unused headers in independent units stay unrelated, and system
   headers without a declared local search path are not marked missing.
+  Unknown C conditions keep all possible include branches. Use the actual
+  build dependencies to rule out a header from an inactive configuration.
 - Monorepo: independent marked units do not force STALE unless referenced.
   Unresolved local includes or cross-unit build paths prevent FRESH; rebuild or
   provide resolved dependencies for dynamic build expressions.
