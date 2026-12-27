@@ -630,7 +630,7 @@ def main() -> int:
     host_only: Counter[str] = Counter()
     for path in scope.files:
         if scope.kind == "directory" and is_host_only_path(path, scope.base):
-            host_only[path.relative_to(scope.base).parts[0]] += 1
+            host_only[path.resolve().relative_to(scope.base).parts[0]] += 1
             continue
         try:
             lines, skipped = read_text_lines(path)

@@ -13,7 +13,7 @@ COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
     sys.path.append(str(COMMON_SCRIPTS))
 
-from scan_common import EXCLUDE_DIRS  # noqa: E402
+from scan_common import C_EXTS, EXCLUDE_DIRS  # noqa: E402
 
 LABEL = re.compile(r"^\s*([A-Za-z_.$@?][\w.$@?]*):")
 EQU_RE = re.compile(r"^\s*(?:[A-Za-z_.$@?][\w.$@?]*:?)?\s+(?:equ|defc)\b|\s*[A-Za-z_.$@?][\w.$@?]*\s*=\s*", re.I)
@@ -48,6 +48,8 @@ def main():
     root = Path(args.root).resolve()
     if not root.exists():
         raise SystemExit(f"root not found: {root}")
+    if root.is_file() and root.suffix.lower() in C_EXTS:
+        raise SystemExit(f"C source is not supported, use its ASM or listing: {root}")
     ignore_dirs = IGNORE_DIRS | set(args.exclude_dir or [])
     emit_limit = None if args.limit <= 0 else args.limit
     edges = []

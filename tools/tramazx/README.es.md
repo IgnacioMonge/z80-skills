@@ -107,11 +107,12 @@ corromper la salida. Llama a `piezas.tramazx_compact` para el primero y a
 
 - **Entrada**. HL apunta al flujo y DE al destino. Al volver, ambos apuntan
   al primer byte después de su zona. Cambian AF y BC, además de AF' en
-  Classic y Compact. Se conservan IX e IY. Reserva cuatro bytes de pila
-  adicionales a la dirección de retorno.
+  Classic y Compact salvo con `--compact 2 --short`. Se conservan IX e IY.
+  Reserva cuatro bytes de pila adicionales a la dirección de retorno.
 - **Interrupciones**. Classic y Compact mantienen datos vivos en AF'. Una
   rutina de interrupción que use AF' debe guardarlo y restaurarlo. v2 y
-  Compact con `--compact 2 --short` no tocan AF'.
+  Compact con `--compact 2 --short` no tocan AF'. En el paquete 0.11.1 todos
+  los lectores Compact usan AF'.
 - **Memoria**. Empieza con zonas separadas. Para solapar hacia delante,
   sitúa el flujo en `destino + tamaño_original + delta - tamaño_comprimido`.
   El delta del compresor actual incluye el posible crecimiento del flujo
@@ -208,8 +209,9 @@ bytes y acerca secuencias a la salida para acortar las distancias de copia.
 Conserva el mejor resultado medido al recomprimir las muestras. Con el
 mismo límite y opciones, el total nunca supera al de Best.
 
-La segunda orden es opcional. Para probar un límite menor, indica el
-diccionario anterior con `--dict` y elige otro archivo de salida. Max prueba
+La segunda orden es opcional. Si la omites, usa `pieces.dict` en la tercera.
+Para probar un límite menor, indica el diccionario anterior con `--dict` y
+elige otro archivo de salida. Max prueba
 a quitar bytes del principio para conservar las distancias respecto a `DE`
 y también del interior para aprovechar zonas poco útiles. Compara los
 recortes con Best y refina el mejor candidato. Max también admite una semilla
@@ -262,9 +264,10 @@ una vez cada bloque pasa de 27.214.679 T-estados en ZX0 a 27.053.212 en
 Classic y 27.348.085 en Compact, en emulación sin contención. El recuento
 de bytes de esta tabla excluye lectores y relleno.
 
-El tiempo de Compact corresponde al lector de 73 bytes de la versión 0.11.1.
-El actual, de 72 bytes, tarda un 0,31 % menos en una recompilación de ese
-commit en macOS.
+El tiempo de Compact corresponde a los tres lectores del juego con el
+`compact.inc` de la versión 0.11.1. El fichero actual ahorra un byte en cada
+lector y un 0,31 % del tiempo total en una recompilación de `5ec7c0e6` en
+macOS.
 
 ### Tres compilaciones completas
 
@@ -278,8 +281,8 @@ commit en macOS.
 | Classic, TAP + OVL + DAT | 101.376 | 101.376 | 101.376 |
 
 Los dos montajes con Compact usaron los lectores de la versión 0.11.1. El
-lector completo actual ocupa un byte menos. En el tercero se usó Compact 17
-con diccionario de 1.000 bytes y lector de 69 bytes para las piezas. La
+lector completo actual ocupa un byte menos. En el tercer montaje se usó
+Compact 17 con diccionario de 1.000 bytes y lector de 69 bytes para las piezas. La
 página 37 aloja el diccionario y, justo después, un búfer reutilizable de
 1 KiB. Quedan 11 bytes hasta el estado del núcleo y 538 al final del recurso
 3D. El enlazado cambia una página de arranque que ya incluye el coste del

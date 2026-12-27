@@ -58,6 +58,10 @@ class AsmCallgraphTest(unittest.TestCase):
             path.write_text("start:\n  call target\n", encoding="utf-8")
             out = subprocess.check_output([sys.executable, str(MODULE), str(path)], text=True)
             self.assertEqual(out, "demo.asm:2 start --call--> target\n")
+            source = path.rename(path.with_suffix(".c"))
+            proc = subprocess.run([sys.executable, str(MODULE), str(source)], text=True, capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("C source is not supported", proc.stderr)
 
 
 if __name__ == "__main__":

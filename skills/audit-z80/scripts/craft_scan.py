@@ -28,11 +28,12 @@ if str(COMMON_SCRIPTS) not in sys.path:
 from scan_common import (  # noqa: E402
     ASM_MNEMONICS,
     C_EXTS,
+    DIST_DIRS,
+    GENERATED_DIRS,
     active_c_lines,
     read_text_lines,
     rel_path,
     resolve_target_scope,
-    source_kind,
     split_label,
     strip_c_comments,
 )
@@ -1678,14 +1679,27 @@ def main() -> int:
     first = targets[0] if targets[0].is_dir() else targets[0].parent
     if args.context:
         context = Path(args.context).resolve()
+        if not context.is_dir():
+            print(f"error: context is not a folder: {context}", file=sys.stderr)
+            return 2
     else:
         top = git(first, "rev-parse", "--show-toplevel")
         context = Path(top.strip()).resolve() if top else first
     files = {target for target in targets if target.is_file()}
     # A folder the caller names is in scope even if the context walk drops it.
-    for folder in {context, *targets} - files:
-        scope = resolve_target_scope(folder, CRAFT_C_EXTS | CRAFT_ASM_EXTS)
-        files.update(p for p in scope.files if source_kind(p, scope.base) == "source")
+    # Its parents hold other callers of the code under review.
+    parents = {up for target in targets for up in target.parents if context in up.parents}
+    for folder in {context, *targets, *parents} - files:
+        # Judge by the folder names below the context. A checkout may be called release.
+        base = context if in_targets(folder, [context]) else folder.parent
+        depth = 1 if folder == context else None
+        for path in resolve_target_scope(folder, CRAFT_C_EXTS | CRAFT_ASM_EXTS).files:
+            names = {part.lower() for part in path.relative_to(base).parts[:-1][:depth]}
+            if not names & (GENERATED_DIRS | DIST_DIRS):
+                files.add(path)
+    # One entry per real file. A link or another letter case would count it twice.
+    order = sorted(files, key=lambda p: (in_targets(p, targets), p == p.resolve(), p))
+    files = {(info.st_dev, info.st_ino or path): path for path in order for info in [path.stat()]}.values()
 
     cfiles: list[CFile] = []
     afiles: list[AsmFile] = []
@@ -1762,8 +1776,8 @@ def main() -> int:
     reviewed = {f.path for f in (*cfiles, *afiles)} - generated
     for target in targets:
         if not any(in_targets(path, [target]) for path in reviewed):
-            print(f"error: no C or ASM source to review in {target}; name host-only and vendored "
-                  "folders directly, generated files are never reviewed", file=sys.stderr)
+            print(f"error: no C or ASM source to review in {target}; name host-only and vendored folders "
+                  "directly, build folders and generated or oversized files are skipped", file=sys.stderr)
             return 2
 
     leads = c_detectors(cfiles, funcs, asm_refs, proto_attrs, global_refs)

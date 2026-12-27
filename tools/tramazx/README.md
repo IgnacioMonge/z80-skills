@@ -104,11 +104,12 @@ and can corrupt its output. Call `piezas.tramazx_compact` for the first and
 
 - **Calling convention**. HL points to the stream and DE to the output.
   Both return just past their ranges. AF and BC change, as does AF' for
-  Classic and Compact. IX and IY survive. Reserve four bytes of stack
-  beyond the return address.
+  Classic and Compact except with `--compact 2 --short`. IX and IY survive.
+  Reserve four bytes of stack beyond the return address.
 - **Interrupts**. Classic and Compact keep live data in AF'. An interrupt
   handler that uses AF' must save and restore it. v2 and Compact with
-  `--compact 2 --short` never touch AF'.
+  `--compact 2 --short` never touch AF'. In the 0.11.1 package every Compact
+  reader uses AF'.
 - **Memory**. Start with disjoint ranges. For forward overlap place the
   stream at `destination + original_size + delta - packed_size` using the
   delta reported for that specific stream. The current encoder includes any
@@ -203,10 +204,11 @@ the output to shorten copy distances. It keeps the best measured result
 after recompressing the samples. At the same limit and flags the combined
 size cannot exceed Best.
 
-The second command is optional. To try a smaller limit, pass the previous
-dictionary with `--dict` and choose a different output file. Max tries
-cutting bytes from the front to preserve distances relative to `DE` and
-from the interior to remove less useful sections. It compares those cuts
+The second command is optional. If you skip it, pass `pieces.dict` in the
+third. To try a smaller limit, pass the previous dictionary with `--dict` and
+choose a different output file. Max tries cutting bytes from the front to
+preserve distances relative to `DE` and from the interior to remove less
+useful sections. It compares those cuts
 with the Best result and refines the best candidate. Max can also start
 from a manual seed when the samples share no usable four-byte sequences.
 Measure the streams again and repack **all** blocks with the chosen dictionary.
@@ -254,8 +256,9 @@ Classic wins on 9 blocks and ties on 284. Compact wins on 287 and ties on
 Compact in CPU emulation without contention. This table excludes reader
 code and padding.
 
-The Compact time belongs to the 73-byte reader of version 0.11.1. The
-current 72-byte reader takes 0.31% less on a macOS rebuild of that commit.
+The Compact time used the game's three readers with `compact.inc` from
+version 0.11.1. The current file saves one byte in each reader and 0.31% of
+the total time on a macOS rebuild of `5ec7c0e6`.
 
 ### Three complete builds
 

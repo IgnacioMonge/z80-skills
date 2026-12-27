@@ -28,8 +28,11 @@
 - `send-bridgezx` rejects blank sources and machine selectors before probing.
   Listing devices cannot remove one. A suggested IP needs user confirmation.
 - `audit-z80` respects the selected numeric base for assignments in symbol
-  files. `shrink-z80` tracks includes across uncertain C conditions when
-  checking artifact freshness.
+  files. A stack gap from plain numbers needs `--sym-base`. `shrink-z80`
+  tracks includes across uncertain C conditions when checking artifact
+  freshness.
+- The C scans of `audit-z80` and `shrink-z80` include code under a condition
+  that may be true, such as `#if 0 || NEXT`.
 - `optimize-z80` rejects invalid proof references and flags wrong branch
   costs, unsupported jumps and ambiguous multi-instruction timing comments.
 - `develop-z80` and `organize-z80` keep milestones and migrations open while
@@ -49,13 +52,18 @@
   and which readers need interrupt handlers to save AF'. The last dictionary
   example no longer writes to a file that already exists.
 - `audit-z80` reviews a host-only or vendored folder in `craft_scan.py` when
-  the caller names it. A target without source to review is now an error
-  with exit code 2. The other scanners report skipped host-only files and
-  a single file above the size limit.
-- `optimize-z80` scans a single file with `pattern_scan.py` and
-  `asm_callgraph.py`. A missing path is an error in `pattern_scan.py`,
-  which no longer hangs on C prototypes with long attribute names.
-- `shrink-z80` prints the note that belongs to each pattern hit.
+  the caller names it. A target without source to review and a `--context`
+  that is not a folder are now errors with exit code 2. A checkout named
+  `release` or `build` no longer hides its source. A file with two paths
+  counts once. `z80_pattern_scan.py` reports skipped host-only files.
+- The scanners of `audit-z80` and `shrink-z80` warn about files skipped for
+  their size or a read error.
+- `optimize-z80` scans a single file with `pattern_scan.py` and a single ASM
+  or listing file with `asm_callgraph.py`, which rejects C files. A missing
+  path is an error in `pattern_scan.py`, which no longer hangs on C
+  prototypes with long attribute names.
+- `audit-z80` and `shrink-z80` print the note that belongs to each pattern hit.
+  `deadcode_scan.py` lists call targets in the same order on every run.
 
 ## [0.11.1] - 2026-12-19
 

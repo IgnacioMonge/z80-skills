@@ -771,6 +771,29 @@ class CraftScanTest(unittest.TestCase):
                 self.assertEqual(proc.returncode, 2)
                 self.assertIn(str(target), proc.stderr)
 
+    def test_vendored_subfolder_sees_every_caller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "release"
+            lib = root / "vendor" / "lib"
+            for folder in (root / "src", lib / "core", lib / "ui", lib / "build"):
+                folder.mkdir(parents=True)
+            call = "    ld b,{}\n    call put\n    ret\n"
+            put = "put:\n    ld c,a\n    ld a,b\n    out (254),a\n    ld a,c\n    out (253),a\n    ret\n"
+            put += "".join(f"use{n}:\n    ld a,{n}\n" + call.format(7) for n in range(3))
+            (lib / "core" / "put.asm").write_text(put, encoding="utf-8")
+            (lib / "ui" / "alarm.asm").write_text("alarm:\n    ld a,9\n" + call.format(2), encoding="utf-8")
+            (lib / "build" / "gen.asm").write_text("gen:\n    ret\n", encoding="utf-8")
+            os.link(lib / "core" / "put.asm", root / "src" / "put.asm")
+            for target in (lib, lib / "core", lib / "core" / "put.asm"):
+                out = self.run_scan(target, "--context", root)
+                self.assertIn("files: c=0 asm=2\n", out)
+                self.assertNotIn("entry sites", out)
+            self.assertIn("files: c=0 asm=1\n", self.run_scan(root, "--context", root))
+            for args, error in (((lib / "build",), "no C or ASM source"), ((root, "--context", root / "sr"), "context is not")):
+                proc = subprocess.run([sys.executable, str(SCRIPT), "--context", str(root), *map(str, args)], text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn(error, proc.stderr)
+
     @unittest.skipUnless(shutil.which("git"), "git not available")
     def test_changed_from_limits_to_changed_lines(self) -> None:
         repo = Path(tempfile.mkdtemp())

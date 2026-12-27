@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -276,7 +277,8 @@ def active_c_lines(lines: list[str], *, all_possible: bool = False) -> list[tupl
             parent, taken, _ = stack[-1]
             condition = expr.strip() if directive in {"if", "elif"} else ""
             # Dependency scans must keep alternatives until a branch is certain.
-            disabled = condition == "0" or (not all_possible and condition == "false")
+            never = "0" if all_possible else "0|false"
+            disabled = re.fullmatch(rf"(?:{never})(?:\s*&&(?:[^|?()]|\([^()]*\))*)?", condition)
             take = parent and not taken and not disabled
             certain = take and (not all_possible or condition == "1")
             stack[-1] = (parent, taken or certain, take)
@@ -306,11 +308,13 @@ def active_source_lines(path: Path, lines: list[str], *, all_possible: bool = Fa
 
 def read_text_lines(path: Path, max_bytes: int = TEXT_FILE_SIZE_LIMIT) -> tuple[list[str], bool]:
     try:
-        if path.stat().st_size > max_bytes:
-            return [], True
-        return path.read_text(encoding="utf-8", errors="ignore").splitlines(), False
-    except OSError:
-        return [], True
+        if path.stat().st_size <= max_bytes:
+            return path.read_text(encoding="utf-8", errors="ignore").splitlines(), False
+        reason = f"over {max_bytes} bytes"
+    except OSError as error:
+        reason = str(error)
+    print(f"warning: skipped {path}: {reason}", file=sys.stderr)
+    return [], True
 
 
 def collect_pattern_hits(

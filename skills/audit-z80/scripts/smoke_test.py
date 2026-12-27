@@ -46,6 +46,16 @@ def main() -> int:
         z80 = run("z80_pattern_scan.py", root)
         assert "main.c" in z80 and "top.asm" in z80 and "lib/hidden.asm" in z80
         assert "tools/host_tool.c" not in z80 and "host_only_files_skipped: tools/=1\n" in z80
+        linked = Path(tmp) / "linked"
+        (linked / "src").mkdir(parents=True)
+        (linked / "tools").mkdir()
+        (linked / "tools" / "host.c").write_text("int host;\n", encoding="utf-8")
+        try:
+            (linked / "src" / "host.c").symlink_to(linked / "tools" / "host.c")
+        except OSError:
+            pass  # Windows may need a privilege to create links
+        else:
+            assert "host_only_files_skipped: tools/=2\n" in run("z80_pattern_scan.py", linked)
         assert "mixed-pointer-literal-table" in z80
         assert "small-buffer-write" in z80
         sbw_section = z80.split("[small-buffer-write]", 1)[1].split("\n\n", 1)[0]
@@ -87,6 +97,8 @@ def main() -> int:
         big = root / "big.asm"
         big.write_bytes(b" " * 2_000_001)
         assert "files_skipped_too_large: 1\n" in run("abi_inventory.py", big)
+        cmd = [PY, str(ROOT / "scripts" / "preflight_scan.py"), str(big)]
+        assert "big.asm: over 2000000 bytes" in subprocess.run(cmd, text=True, capture_output=True, check=True).stderr
         big.unlink()
 
         preflight = run("preflight_scan.py", root)
