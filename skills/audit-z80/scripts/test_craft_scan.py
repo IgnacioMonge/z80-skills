@@ -771,6 +771,24 @@ class CraftScanTest(unittest.TestCase):
                 self.assertEqual(proc.returncode, 2)
                 self.assertIn(str(target), proc.stderr)
 
+    def test_nested_output_folders_are_excluded_from_review_and_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "build"
+            src = root / "src"
+            for folder in (src / "build", src / "lib" / "Release"):
+                folder.mkdir(parents=True)
+                (folder / "generated.asm").write_text("gen:\n    ret\n", encoding="utf-8")
+                with self.subTest(target=folder):
+                    proc = subprocess.run(
+                        [sys.executable, str(SCRIPT), str(folder), "--context", str(root)],
+                        text=True, capture_output=True,
+                    )
+                    self.assertEqual(proc.returncode, 2)
+                    self.assertIn("no C or ASM source", proc.stderr)
+            (src / "main.asm").write_text("main:\n    ret\n", encoding="utf-8")
+            for target in (root, src):
+                self.assertIn("files: c=0 asm=1\n", self.run_scan(target, "--context", root))
+
     def test_vendored_subfolder_sees_every_caller(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve() / "release"

@@ -130,8 +130,8 @@ def main() -> int:
     print("\n[symbols_defined]")
     print("none" if not defined else "\n".join(f"{name}: {places[0]}" for name, places in sorted(defined.items())[:200]))
     print("\n[call_targets]")
-    ranked = sorted(refs.items(), key=lambda item: (-item[1], item[0]))[:200]
-    called = [(name, count) for name, count in ranked if name in defined]
+    candidates = ((name, count) for name, count in refs.items() if name in defined)
+    called = sorted(candidates, key=lambda item: (-item[1], item[0]))[:200]
     print("none" if not called else "\n".join(f"{name}: {count}" for name, count in called))
     print("\n[indirect_dispatch_sites]")
     print("none" if not indirect else "\n".join(indirect[:80]))

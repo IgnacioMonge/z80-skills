@@ -11,7 +11,7 @@ COMMON_SCRIPTS = Path(__file__).resolve().parents[2] / "shrink-z80" / "scripts"
 if str(COMMON_SCRIPTS) not in sys.path:
     sys.path.append(str(COMMON_SCRIPTS))
 
-from scan_common import EXCLUDE_DIRS, strip_c_comments  # noqa: E402
+from scan_common import C_EXTS, EXCLUDE_DIRS, strip_c_comments  # noqa: E402
 
 # The \b keeps words whole. Splitting them took exponential time on attribute names.
 STATIC_C_FUNC = re.compile(
@@ -47,7 +47,6 @@ PATTERNS = [
 ]
 
 ASM_EXTS = {".asm", ".s", ".inc", ".lst", ".lis"}
-C_EXTS = {".c", ".h"}
 EXTS = C_EXTS | ASM_EXTS
 IGNORE_DIRS = EXCLUDE_DIRS | {".mex", "build", "dist", "obj", "out", "gen", "generated"}
 INLINE_ASM_RE = re.compile(r"__asm\b(.*?)__endasm\b|\b__?asm__?\s*\((.*?)\)", re.S | re.I)
@@ -136,7 +135,7 @@ def main():
     unused_count = 0
     if total < args.limit_total:
         for p in paths:
-            if p.suffix.lower() != ".c":
+            if p.suffix.lower() not in {".c", ".i"}:
                 continue
             stripped_c = strip_c_source(p.read_text(errors="replace"))
             for m in STATIC_C_FUNC.finditer(stripped_c):

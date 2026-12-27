@@ -172,13 +172,20 @@ class FreshnessTests(unittest.TestCase):
 
     def test_compound_and_unresolved_conditions_keep_possible_dependencies(self):
         self.write("shared.h", "#define VALUE 2\n", 20)
-        for condition in ("#if 0 || 1", "#if 0 && NEXT || 1", "#ifdef NEXT\n#else", "#if DEBUG\n#elif 1"):
+        for condition in (
+            "#if 0 || 1", "#if 0 && NEXT || 1", "#ifdef NEXT\n#else", "#if DEBUG\n#elif 1",
+            "#if 0 && DEBUG \\\n || 1",
+            "#if 0\n#elif 0 && \\\n DEBUG \\\n || NEXT",
+        ):
             with self.subTest(condition=condition):
                 self.write("app/main.c", f'{condition}\n#include "../shared.h"\n#endif\n')
                 out = self.check("app")
                 self.assertIn("STALE build/out.map", out)
                 self.assertIn("shared.h", out)
-        for condition in ("#if 0", "#if 0 && NEXT", "#if 0 && (NEXT || DEBUG)"):
+        for condition in (
+            "#if 0", "#if 0 && NEXT", "#if 0 && (NEXT || DEBUG)",
+            "#if 0 \\\n && (NEXT || DEBUG)",
+        ):
             with self.subTest(condition=condition):
                 self.write("app/main.c", f'{condition}\n#include "../shared.h"\n#endif\n')
                 self.assertIn("verdict: FRESH", self.check("app", expected=0))

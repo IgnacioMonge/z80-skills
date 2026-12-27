@@ -541,6 +541,16 @@ def main() -> int:
         dc_out = run(str(SKILL / "scripts" / "deadcode_scan.py"), str(dc))
         assert "dead_fast:" in dc_out.split("[possible_unreferenced_symbols]", 1)[1], dc_out
 
+        many_calls = root / "many_calls.asm"
+        many_calls.write_text(
+            "".join(f"  call fn{i:03}\nfn{i:03}: ret\n" for i in range(200, -1, -1))
+            + "  call _fn200\n",
+            encoding="ascii",
+        )
+        out = run(str(SKILL / "scripts" / "deadcode_scan.py"), str(many_calls))
+        targets = out.split("[call_targets]\n", 1)[1].split("\n\n", 1)[0].splitlines()
+        assert targets == ["fn200: 2"] + [f"fn{i:03}: 1" for i in range(199)], targets
+
         # libpull_scan: comment mentioning sccz80 does not hide SDCC helpers.
         lp = root / "lp_sdcc"
         lp.mkdir()

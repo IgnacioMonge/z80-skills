@@ -1692,9 +1692,8 @@ def main() -> int:
     for folder in {context, *targets, *parents} - files:
         # Judge by the folder names below the context. A checkout may be called release.
         base = context if in_targets(folder, [context]) else folder.parent
-        depth = 1 if folder == context else None
         for path in resolve_target_scope(folder, CRAFT_C_EXTS | CRAFT_ASM_EXTS).files:
-            names = {part.lower() for part in path.relative_to(base).parts[:-1][:depth]}
+            names = {part.lower() for part in path.relative_to(base).parts[:-1]}
             if not names & (GENERATED_DIRS | DIST_DIRS):
                 files.add(path)
     # One entry per real file. A link or another letter case would count it twice.

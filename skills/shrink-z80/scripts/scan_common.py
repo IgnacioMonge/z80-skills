@@ -264,7 +264,15 @@ def active_c_lines(lines: list[str], *, all_possible: bool = False) -> list[tupl
     stack: list[tuple[bool, bool, bool]] = [(True, True, True)]
     in_block = False
     out: list[tuple[int, str]] = []
-    for lineno, raw in enumerate(lines, start=1):
+    numbered = enumerate(lines, start=1)
+    for lineno, raw in numbered:
+        # Splice conditional directives before stripping comments, keeping source line numbers.
+        if raw.endswith("\\") and re.match(r"\s*#\s*(?:if|elif)\b", strip_c_comments(raw, in_block)[0]):
+            parts = []
+            while raw.endswith("\\"):
+                parts.append(raw[:-1])
+                _, raw = next(numbered, (0, ""))
+            raw = "".join(parts) + raw
         line, in_block = strip_c_comments(raw, in_block)
         stripped = line.strip().lower()
         branch = re.match(r"#\s*(if|ifdef|ifndef|elif)\b(.*)", stripped)

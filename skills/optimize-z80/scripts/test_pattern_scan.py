@@ -65,6 +65,20 @@ class PatternScanTest(unittest.TestCase):
             missing = subprocess.run([sys.executable, str(MODULE), str(Path(tmp) / "missing")], capture_output=True)
             self.assertNotEqual(missing.returncode, 0)
 
+    def test_preprocessed_c_is_scanned_as_c(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "copy.i"
+            path.write_text(
+                "static void copy(void) { /* lddr */ memcpy(dst, src, 3); }\n",
+                encoding="utf-8",
+            )
+            for target in (path, path.parent):
+                with self.subTest(target=target):
+                    out = subprocess.check_output([sys.executable, str(MODULE), str(target)], text=True)
+                    self.assertIn("copy.i:1: memcpy(", out)
+                    self.assertIn("c_unused_static_fn", out)
+                    self.assertNotIn("asm_block_repeat", out)
+
     def test_long_attribute_names_do_not_hang(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "idle.c"

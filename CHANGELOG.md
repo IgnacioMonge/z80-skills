@@ -31,8 +31,9 @@
   files. A stack gap from plain numbers needs `--sym-base`. `shrink-z80`
   tracks includes across uncertain C conditions when checking artifact
   freshness.
-- The C scans of `audit-z80` and `shrink-z80` include code under a condition
-  that may be true, such as `#if 0 || NEXT`.
+- The C scans of `audit-z80` and `shrink-z80` evaluate continued `#if` and
+  `#elif` conditions as one line. A condition such as `#if 0 || NEXT` no
+  longer hides a possible dependency.
 - `optimize-z80` rejects invalid proof references and flags wrong branch
   costs, unsupported jumps and ambiguous multi-instruction timing comments.
 - `develop-z80` and `organize-z80` keep milestones and migrations open while
@@ -54,16 +55,19 @@
 - `audit-z80` reviews a host-only or vendored folder in `craft_scan.py` when
   the caller names it. A target without source to review and a `--context`
   that is not a folder are now errors with exit code 2. A checkout named
-  `release` or `build` no longer hides its source. A file with two paths
-  counts once. `z80_pattern_scan.py` reports skipped host-only files.
+  `release` or `build` no longer hides its source. Directory scans skip
+  build and distribution folders at any depth below the project root.
+  A file with two paths counts once. `z80_pattern_scan.py` reports skipped
+  host-only files.
 - The scanners of `audit-z80` and `shrink-z80` warn about files skipped for
   their size or a read error.
 - `optimize-z80` scans a single file with `pattern_scan.py` and a single ASM
   or listing file with `asm_callgraph.py`, which rejects C files. A missing
-  path is an error in `pattern_scan.py`, which no longer hangs on C
-  prototypes with long attribute names.
+  path is an error in `pattern_scan.py`, which recognizes preprocessed C
+  files (`.i`) and no longer hangs on prototypes with long attribute names.
 - `audit-z80` and `shrink-z80` print the note that belongs to each pattern hit.
-  `deadcode_scan.py` lists call targets in the same order on every run.
+  `deadcode_scan.py` lists call targets in a stable order and applies the
+  200-entry limit only to defined symbols.
 
 ## [0.11.1] - 2026-12-19
 
