@@ -789,6 +789,7 @@ class CraftScanTest(unittest.TestCase):
                 self.assertIn("files: c=0 asm=2\n", out)
                 self.assertNotIn("entry sites", out)
             self.assertIn("files: c=0 asm=1\n", self.run_scan(root, "--context", root))
+            self.assertIn("files: c=0 asm=2\n", self.run_scan(root / "src", lib / "core", "--context", root))
             for args, error in (((lib / "build",), "no C or ASM source"), ((root, "--context", root / "sr"), "context is not")):
                 proc = subprocess.run([sys.executable, str(SCRIPT), "--context", str(root), *map(str, args)], text=True, capture_output=True)
                 self.assertEqual(proc.returncode, 2)

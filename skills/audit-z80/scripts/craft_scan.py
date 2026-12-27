@@ -1699,7 +1699,9 @@ def main() -> int:
                 files.add(path)
     # One entry per real file. A link or another letter case would count it twice.
     order = sorted(files, key=lambda p: (in_targets(p, targets), p == p.resolve(), p))
-    files = {(info.st_dev, info.st_ino or path): path for path in order for info in [path.stat()]}.values()
+    identity = {path: (info.st_dev, info.st_ino or path) for path in order for info in [path.stat()]}
+    kept = {key: path for path, key in identity.items()}
+    files = kept.values()
 
     cfiles: list[CFile] = []
     afiles: list[AsmFile] = []
@@ -1775,7 +1777,7 @@ def main() -> int:
 
     reviewed = {f.path for f in (*cfiles, *afiles)} - generated
     for target in targets:
-        if not any(in_targets(path, [target]) for path in reviewed):
+        if not any(in_targets(path, [target]) and kept[key] in reviewed for path, key in identity.items()):
             print(f"error: no C or ASM source to review in {target}; name host-only and vendored folders "
                   "directly, build folders and generated or oversized files are skipped", file=sys.stderr)
             return 2
