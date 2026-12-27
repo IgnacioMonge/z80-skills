@@ -52,6 +52,13 @@ class AsmCallgraphTest(unittest.TestCase):
             self.assertNotIn("build/gen.asm", out)
             self.assertIn("lst_entry --call--> lst_sub", out)
 
+    def test_single_file_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "demo.asm"
+            path.write_text("start:\n  call target\n", encoding="utf-8")
+            out = subprocess.check_output([sys.executable, str(MODULE), str(path)], text=True)
+            self.assertEqual(out, "demo.asm:2 start --call--> target\n")
+
 
 if __name__ == "__main__":
     unittest.main()

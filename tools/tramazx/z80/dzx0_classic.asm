@@ -2,13 +2,21 @@
 ; Copyright (c) 2021, Einar Saukas. BSD-3-Clause, see LICENSE-zx0.
 ; HL = trusted stream, DE = destination. Both return just past the data.
 ; Clobbers AF, BC, AF'. Uses 4 stack bytes beyond the return address.
-; DEFINE TRAMAZX_END N for --compact N (73 bytes, 71 for N=255).
-; DEFINE TRAMAZX_SHORT only if every block passed --compact N --short (69 bytes, 68 for N=2).
+; AF' holds live state: an interrupt handler that uses it must save it.
+; DEFINE TRAMAZX_END N for --compact N (72 bytes, 71 for N=255).
+; DEFINE TRAMAZX_SHORT only if every block passed --compact N --short
+; (69 bytes, or 62 without using AF' for N=2).
 ; A dictionary, if used, must end immediately before DE.
 
     IFDEF TRAMAZX_SHORT
     IFNDEF TRAMAZX_END
     assert 0, Short reader requires TRAMAZX_END
+    ENDIF
+    ENDIF
+    DEFINE+ TRAMAZXTINY 0
+    IFDEF TRAMAZX_SHORT
+    IF (TRAMAZX_END) == 2
+    DEFINE+ TRAMAZXTINY 1
     ENDIF
     ENDIF
     IFDEF TRAMAZX_END
@@ -37,6 +45,13 @@ dzx0_classic:
     jr nc,.literals
 .new_offset:
     call .elias
+    IF TRAMAZXTINY
+    rrc c               ; code 1 sets carry, EOF (2) clears it
+    pop bc              ; B stays $ff: every distance is 1..128
+    ret nc
+    ld c,(hl)
+    inc hl
+    ELSE
     ex af,af'
     pop af
     IFDEF TRAMAZX_END
@@ -51,6 +66,7 @@ dzx0_classic:
     ld c,(hl)
     inc hl
     rr b
+    ENDIF
     rr c                ; bit 0 starts the length
     push bc
     ld bc,1

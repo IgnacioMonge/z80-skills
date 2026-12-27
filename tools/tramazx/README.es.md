@@ -3,7 +3,7 @@
 [English](README.md) · **Español**
 
 TramaZX comprime en el PC. En el ZX solo necesitas un descompresor en
-ensamblador Z80 de **68 a 73 bytes**. El modo predeterminado produce ZX0
+ensamblador Z80 de **62 a 72 bytes**. El modo predeterminado produce ZX0
 Classic v1 hacia delante. **Compact usa otro final de bloque** y requiere su
 propio lector. Ningún modo añade cabecera.
 
@@ -45,12 +45,13 @@ compilación y usa `.\build\tramazx.exe` en los ejemplos.
 .\tramazx.exe --compact 16 pagina.bin pagina.tzc
 ```
 
-La entrada debe medir de 1 a 65.535 bytes. Sin salida explícita se añade
-`.zx0` o `.tzc`. `-f` permite reemplazar una salida existente. Una llamada
-`z88dk-zx0 -f entrada salida` que use Classic hacia delante admite la misma
-sintaxis. Comprueba el modo real del proyecto. La extensión no identifica
-la versión, el marcador ni el diccionario. El programa informa del tamaño
-y del margen de solapamiento `(delta N)`.
+Indica las opciones antes que los ficheros. La entrada debe medir de 1 a
+65.535 bytes. Sin salida explícita se añade `.zx0` o `.tzc`. `-f` permite
+reemplazar una salida existente. Una llamada `z88dk-zx0 -f entrada salida`
+que use Classic hacia delante admite la misma sintaxis. Comprueba el modo
+real del proyecto. La extensión no identifica la versión, el marcador ni el
+diccionario. El programa informa del tamaño y del margen de solapamiento
+`(delta N)`.
 
 Si migras desde el prototipo Compact, los flujos existentes siguen sirviendo
 con el mismo marcador y diccionario. Puedes indicar la extensión anterior
@@ -63,8 +64,8 @@ y `dzx0_compact` por `TRAMAZX_END`, `TRAMAZX_SHORT` y `tramazx_compact`.
 |---|---|---|---:|
 | Predeterminada | `z80/dzx0_classic.asm` | `dzx0_classic` | 69 |
 | `--v2` | `z80/dzx0_v2.asm` | `dzx0_v2` | 68 |
-| `--compact N` | `z80/dzx0_classic.asm` con `DEFINE TRAMAZX_END N` | `tramazx_compact` | 73 (71 con N=255) |
-| `--compact N --short` | Igual, añadiendo `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 (68 con N=2) |
+| `--compact N` | `z80/dzx0_classic.asm` con `DEFINE TRAMAZX_END N` | `tramazx_compact` | 72 (71 con N=255) |
+| `--compact N --short` | Igual, añadiendo `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 (62 con N=2) |
 
 Ejemplo para una pantalla de 6.912 bytes comprimida con la primera orden.
 
@@ -84,10 +85,33 @@ Para Compact cambia la llamada a `call tramazx_compact` y define
 Usa el mismo N de 2 a 255 en el PC y en el ZX. Para v2 cambia tanto la llamada
 como el fichero incluido. Ensambla solo el lector elegido para cada grupo.
 
+Si un programa necesita dos lectores Compact, pon cada uno en su módulo y
+borra después sus ajustes. Si no, el segundo hereda `TRAMAZX_SHORT` y puede
+corromper la salida. Llama a `piezas.tramazx_compact` para el primero y a
+`paginas.tramazx_compact` para el segundo.
+
+```asm
+    module piezas
+    define TRAMAZX_END 2
+    define TRAMAZX_SHORT
+    include "z80/dzx0_classic.asm"
+    undefine TRAMAZX_SHORT
+    undefine TRAMAZX_END
+    endmodule
+    module paginas
+    define TRAMAZX_END 16
+    include "z80/dzx0_classic.asm"
+    undefine TRAMAZX_END
+    endmodule
+```
+
 - **Entrada**. HL apunta al flujo y DE al destino. Al volver, ambos apuntan
   al primer byte después de su zona. Cambian AF y BC, además de AF' en
   Classic y Compact. Se conservan IX e IY. Reserva cuatro bytes de pila
   adicionales a la dirección de retorno.
+- **Interrupciones**. Classic y Compact mantienen datos vivos en AF'. Una
+  rutina de interrupción que use AF' debe guardarlo y restaurarlo. v2 y
+  Compact con `--compact 2 --short` no tocan AF'.
 - **Memoria**. Empieza con zonas separadas. Para solapar hacia delante,
   sitúa el flujo en `destino + tamaño_original + delta - tamaño_comprimido`.
   El delta del compresor actual incluye el posible crecimiento del flujo
@@ -175,7 +199,7 @@ esta opción desde la versión 0.11.1.
 ```powershell
 .\tramazx.exe --compact 14 --short --train-max 576 pieces.dict rey.bin dama.bin torre.bin
 .\tramazx.exe --compact 14 --short --dict pieces.dict --train-max 568 smaller.dict rey.bin dama.bin torre.bin
-.\tramazx.exe --compact 14 --short --dict smaller.dict rey.bin rey.tzc
+.\tramazx.exe --compact 14 --short --dict smaller.dict rey.bin rey-max.tzc
 ```
 
 Max parte del resultado de Best con el mismo límite. Calcula el coste de
@@ -238,6 +262,10 @@ una vez cada bloque pasa de 27.214.679 T-estados en ZX0 a 27.053.212 en
 Classic y 27.348.085 en Compact, en emulación sin contención. El recuento
 de bytes de esta tabla excluye lectores y relleno.
 
+El tiempo de Compact corresponde al lector de 73 bytes de la versión 0.11.1.
+El actual, de 72 bytes, tarda un 0,31 % menos en una recompilación de ese
+commit en macOS.
+
 ### Tres compilaciones completas
 
 | Medida en bytes | ZX0 | Compact | Compact con diccionario |
@@ -249,12 +277,13 @@ de bytes de esta tabla excluye lectores y relleno.
 | **NEX de Next** | **213.504** | **213.504** | **197.120** |
 | Classic, TAP + OVL + DAT | 101.376 | 101.376 | 101.376 |
 
-En el tercer montaje se usó Compact 17 con diccionario de 1.000 bytes y
-lector de 69 bytes para las piezas. La página 37 aloja el diccionario y,
-justo después, un búfer reutilizable de 1 KiB. Quedan 11 bytes hasta el
-estado del núcleo y 538 al final del recurso 3D. El enlazado cambia una
-página de arranque que ya incluye el coste del diccionario. Por eso las
-sumas de bloques de ambas tablas difieren.
+Los dos montajes con Compact usaron los lectores de la versión 0.11.1. El
+lector completo actual ocupa un byte menos. En el tercero se usó Compact 17
+con diccionario de 1.000 bytes y lector de 69 bytes para las piezas. La
+página 37 aloja el diccionario y, justo después, un búfer reutilizable de
+1 KiB. Quedan 11 bytes hasta el estado del núcleo y 538 al final del recurso
+3D. El enlazado cambia una página de arranque que ya incluye el coste del
+diccionario. Por eso las sumas de bloques de ambas tablas difieren.
 
 Se conservan las 288 referencias a 240 imágenes. Al pasar de 13 a 12 bancos
 desaparece el banco 39 y el NEX ahorra **16.384 bytes**. El coste agregado

@@ -51,9 +51,12 @@ def main():
     ignore_dirs = IGNORE_DIRS | set(args.exclude_dir or [])
     emit_limit = None if args.limit <= 0 else args.limit
     edges = []
-    for p in root.rglob("*"):
-        if is_ignored(p, root, ignore_dirs) or not p.is_file() or p.suffix.lower() not in EXTS:
-            continue
+    base = root.parent if root.is_file() else root
+    paths = [root] if root.is_file() else [
+        p for p in root.rglob("*")
+        if p.suffix.lower() in EXTS and not is_ignored(p, root, ignore_dirs) and p.is_file()
+    ]
+    for p in paths:
         current = None
         is_listing = p.suffix.lower() in {".lst", ".lis"}
         for n, raw in enumerate(p.read_text(errors="replace").splitlines(), 1):
@@ -68,7 +71,7 @@ def main():
             no_strings = STRING_LIT_RE.sub('""', code)
             m = CALL.search(no_strings)
             if m and current:
-                edges.append({"file": p.relative_to(root).as_posix(), "line": n, "from": current, "op": m.group(1).lower(), "to": m.group(2)})
+                edges.append({"file": p.relative_to(base).as_posix(), "line": n, "from": current, "op": m.group(1).lower(), "to": m.group(2)})
     if args.json:
         shown = edges if emit_limit is None else edges[:emit_limit]
         print(json.dumps({"edge_count": len(edges), "truncated": emit_limit is not None and len(edges) > emit_limit, "edges": shown}, indent=2))

@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-TramaZX compresses on the PC. The ZX needs just **68 to 73 bytes of Z80
+TramaZX compresses on the PC. The ZX needs just **62 to 72 bytes of Z80
 assembly**. The default output is forward ZX0 Classic v1. **Compact changes
 the end marker** and needs the matching reader. All streams are headerless.
 
@@ -43,7 +43,8 @@ and use `.\build\tramazx.exe` in the examples.
 .\tramazx.exe --compact 16 pagina.bin pagina.tzc
 ```
 
-Input size is 1 to 65,535 bytes. Omitting the output appends `.zx0` or `.tzc`.
+Put the options before the files. Input size is 1 to 65,535 bytes.
+Omitting the output appends `.zx0` or `.tzc`.
 Use `-f` to replace an existing output. A forward Classic build that calls
 `z88dk-zx0 -f input output` can use the same syntax. Check the actual reader.
 The extension cannot identify the version, marker or dictionary. The program
@@ -60,8 +61,8 @@ with `TRAMAZX_END`, `TRAMAZX_SHORT` and `tramazx_compact`, respectively.
 |---|---|---|---:|
 | Default | `z80/dzx0_classic.asm` | `dzx0_classic` | 69 |
 | `--v2` | `z80/dzx0_v2.asm` | `dzx0_v2` | 68 |
-| `--compact N` | `z80/dzx0_classic.asm` with `DEFINE TRAMAZX_END N` | `tramazx_compact` | 73 (71 for N=255) |
-| `--compact N --short` | Same, also set `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 (68 for N=2) |
+| `--compact N` | `z80/dzx0_classic.asm` with `DEFINE TRAMAZX_END N` | `tramazx_compact` | 72 (71 for N=255) |
+| `--compact N --short` | Same, also set `DEFINE TRAMAZX_SHORT` | `tramazx_compact` | 69 (62 for N=2) |
 
 This example displays a 6,912-byte screen packed by the first command.
 
@@ -81,10 +82,33 @@ same `include`. Keep `compact.inc` next to the ASM file. Use the same N from
 2 to 255 on the PC and ZX. For v2 change both the call and the source file.
 Assemble only the selected reader for each group.
 
+To use two Compact readers in one program, give each a module and undefine
+its settings afterwards. Otherwise the second reader inherits `TRAMAZX_SHORT`
+and can corrupt its output. Call `piezas.tramazx_compact` for the first and
+`paginas.tramazx_compact` for the second.
+
+```asm
+    module piezas
+    define TRAMAZX_END 2
+    define TRAMAZX_SHORT
+    include "z80/dzx0_classic.asm"
+    undefine TRAMAZX_SHORT
+    undefine TRAMAZX_END
+    endmodule
+    module paginas
+    define TRAMAZX_END 16
+    include "z80/dzx0_classic.asm"
+    undefine TRAMAZX_END
+    endmodule
+```
+
 - **Calling convention**. HL points to the stream and DE to the output.
   Both return just past their ranges. AF and BC change, as does AF' for
   Classic and Compact. IX and IY survive. Reserve four bytes of stack
   beyond the return address.
+- **Interrupts**. Classic and Compact keep live data in AF'. An interrupt
+  handler that uses AF' must save and restore it. v2 and Compact with
+  `--compact 2 --short` never touch AF'.
 - **Memory**. Start with disjoint ranges. For forward overlap place the
   stream at `destination + original_size + delta - packed_size` using the
   delta reported for that specific stream. The current encoder includes any
@@ -170,7 +194,7 @@ with version 0.11.1.
 ```powershell
 .\tramazx.exe --compact 14 --short --train-max 576 pieces.dict rey.bin dama.bin torre.bin
 .\tramazx.exe --compact 14 --short --dict pieces.dict --train-max 568 smaller.dict rey.bin dama.bin torre.bin
-.\tramazx.exe --compact 14 --short --dict smaller.dict rey.bin rey.tzc
+.\tramazx.exe --compact 14 --short --dict smaller.dict rey.bin rey-max.tzc
 ```
 
 Max starts with the Best result at the same limit. It prices matches from
@@ -230,6 +254,9 @@ Classic wins on 9 blocks and ties on 284. Compact wins on 287 and ties on
 Compact in CPU emulation without contention. This table excludes reader
 code and padding.
 
+The Compact time belongs to the 73-byte reader of version 0.11.1. The
+current 72-byte reader takes 0.31% less on a macOS rebuild of that commit.
+
 ### Three complete builds
 
 | Measure in bytes | ZX0 | Compact | Compact with dictionary |
@@ -241,12 +268,13 @@ code and padding.
 | **Next NEX** | **213,504** | **213,504** | **197,120** |
 | Classic, TAP + OVL + DAT | 101,376 | 101,376 | 101,376 |
 
-The third build used Compact 17, a 1,000-byte dictionary and a 69-byte
-piece reader. Page 37 holds the dictionary followed by a reusable 1 KiB
-buffer. There are 11 bytes left before the kernel state and 538 bytes at
-the end of the 3D asset area. Linking changes a startup page that already
-includes the dictionary cost. This accounts for the different stream
-totals in the two tables.
+Both Compact builds used the readers of version 0.11.1. The current full
+reader is one byte smaller. The third build used Compact 17, a 1,000-byte
+dictionary and a 69-byte piece reader. Page 37 holds the dictionary followed
+by a reusable 1 KiB buffer. There are 11 bytes left before the kernel state
+and 538 bytes at the end of the 3D asset area. Linking changes a startup page
+that already includes the dictionary cost. This accounts for the different
+stream totals in the two tables.
 
 All 288 references to 240 images remain. Dropping bank 39 reduced the NEX
 from 13 to 12 banks, saving **16,384 bytes**. Aggregate decode time rose

@@ -1681,11 +1681,11 @@ def main() -> int:
     else:
         top = git(first, "rev-parse", "--show-toplevel")
         context = Path(top.strip()).resolve() if top else first
-    scope = resolve_target_scope(context, CRAFT_C_EXTS | CRAFT_ASM_EXTS)
-    files = [p for p in scope.files if source_kind(p, scope.base) == "source" and p.suffix.lower() in CRAFT_C_EXTS | CRAFT_ASM_EXTS]
-    for target in targets:
-        if target.is_file() and target not in files:
-            files.append(target)
+    files = {target for target in targets if target.is_file()}
+    # A folder the caller names is in scope even if the context walk drops it.
+    for folder in {context, *targets} - files:
+        scope = resolve_target_scope(folder, CRAFT_C_EXTS | CRAFT_ASM_EXTS)
+        files.update(p for p in scope.files if source_kind(p, scope.base) == "source")
 
     cfiles: list[CFile] = []
     afiles: list[AsmFile] = []
@@ -1758,6 +1758,13 @@ def main() -> int:
 
     def own(path: Path) -> bool:
         return in_targets(path, targets) and path not in generated
+
+    reviewed = {f.path for f in (*cfiles, *afiles)} - generated
+    for target in targets:
+        if not any(in_targets(path, [target]) for path in reviewed):
+            print(f"error: no C or ASM source to review in {target}; name host-only and vendored "
+                  "folders directly, generated files are never reviewed", file=sys.stderr)
+            return 2
 
     leads = c_detectors(cfiles, funcs, asm_refs, proto_attrs, global_refs)
     leads += asm_detectors([a for a in afiles if own(a.path)], index, [r for r in routines if own(r.path)])

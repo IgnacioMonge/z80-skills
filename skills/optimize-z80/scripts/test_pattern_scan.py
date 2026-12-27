@@ -51,5 +51,30 @@ class PatternScanTest(unittest.TestCase):
             self.assertNotIn("ld (ix+1)", out)
             self.assertIn("asm_ay_ports", out)
 
+    def test_single_file_is_scanned_and_missing_path_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text, expected in (
+                ("copy.asm", "  lddr\n", "copy.asm:1: lddr"),
+                ("copy.z80", "  lddr\n", "copy.z80:1: lddr"),
+                ("idle.c", "static void idle(void) {}\n", "idle.c:1: idle"),
+            ):
+                path = Path(tmp) / name
+                path.write_text(text, encoding="utf-8")
+                out = subprocess.check_output([sys.executable, str(MODULE), str(path)], text=True)
+                self.assertIn(expected, out)
+            missing = subprocess.run([sys.executable, str(MODULE), str(Path(tmp) / "missing")], capture_output=True)
+            self.assertNotEqual(missing.returncode, 0)
+
+    def test_long_attribute_names_do_not_hang(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "idle.c"
+            path.write_text(
+                "static void busy(void) __attribute_name_that_backtracked_forever;\n"
+                "static void idle(void) __z88dk_fastcall __naked {}\n",
+                encoding="utf-8",
+            )
+            out = subprocess.check_output([sys.executable, str(MODULE), str(path)], text=True, timeout=20)
+            self.assertIn("idle.c:2: idle", out)
+
 if __name__ == "__main__":
     unittest.main()

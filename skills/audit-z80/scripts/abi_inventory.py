@@ -54,7 +54,9 @@ def files(root: Path) -> tuple[list[Path], list[Path]]:
     found: list[Path] = []
     too_large: list[Path] = []
     if root.is_file():
-        return ([root] if root.suffix.lower() in SINGLE_FILE_EXTS and root.stat().st_size <= MAX_BYTES else []), too_large
+        if root.suffix.lower() in SINGLE_FILE_EXTS:
+            (found if root.stat().st_size <= MAX_BYTES else too_large).append(root)
+        return found, too_large
     for path in root.rglob("*"):
         if skip_path(path, root) or not path.is_file():
             continue

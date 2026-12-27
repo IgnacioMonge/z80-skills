@@ -10,8 +10,12 @@
 - `debug-z80` explains how to isolate a known-good historical revision.
   `document-z80` checks incoming links after page or heading changes.
   Workflow host adapters use the same model selection rules.
-- TramaZX Compact now takes 71 bytes with marker 255 and 68 bytes with
-  marker 2 in short mode. Existing streams still work with the same marker.
+- TramaZX Compact now takes 72 bytes, 71 with marker 255 and 62 with marker 2
+  in short mode. That last reader leaves AF' alone. Existing streams still
+  work with the same marker.
+- `compact.inc` needs B = 0, as in a Classic reader, and always clears carry.
+  The full version used to leave it set. A custom reader that shifts carry in
+  needs `SCF` after the include.
 - TramaZX parses uniform blocks in linear time. Dictionary training skips
   unused entries and zero updates, and Max uses a smaller rotation table
   when its counts fit in 32 bits.
@@ -37,6 +41,21 @@
   too long. Rejections identify the sample and the failed limit. Max can
   use a manual seed without shared four-byte sequences and resume after
   a rejected batch. Invalid output directories fail before training.
+- TramaZX no longer takes a misplaced option as the output name, which used
+  to write a file called `-f`. It removes the truncated output after a failed
+  write and reports a missing file as such.
+- The short Compact reader accepts an expression such as `16+1` as marker.
+- The TramaZX guides explain how to use two Compact readers in one program
+  and which readers need interrupt handlers to save AF'. The last dictionary
+  example no longer writes to a file that already exists.
+- `audit-z80` reviews a host-only or vendored folder in `craft_scan.py` when
+  the caller names it. A target without source to review is now an error
+  with exit code 2. The other scanners report skipped host-only files and
+  a single file above the size limit.
+- `optimize-z80` scans a single file with `pattern_scan.py` and
+  `asm_callgraph.py`. A missing path is an error in `pattern_scan.py`,
+  which no longer hangs on C prototypes with long attribute names.
+- `shrink-z80` prints the note that belongs to each pattern hit.
 
 ## [0.11.1] - 2026-12-19
 

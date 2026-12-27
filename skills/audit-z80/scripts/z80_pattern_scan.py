@@ -627,8 +627,10 @@ def main() -> int:
     scope = resolve_scope(root, PATTERN_EXTS)
     file_lines: list[tuple[Path, list[str]]] = []
     skipped_too_large: list[Path] = []
+    host_only: Counter[str] = Counter()
     for path in scope.files:
         if scope.kind == "directory" and is_host_only_path(path, scope.base):
+            host_only[path.relative_to(scope.base).parts[0]] += 1
             continue
         try:
             lines, skipped = read_text_lines(path)
@@ -647,6 +649,7 @@ def main() -> int:
     print(f"files_scanned: {len(file_lines)}")
     print(f"dirs_scanned: {rel_path(root, scope.base)}")
     print("dirs_skipped: " + ", ".join(sorted(EXCLUDE_DIRS)))
+    print("host_only_files_skipped: " + (", ".join(f"{name}/={host_only[name]}" for name in sorted(host_only)) or "0"))
     print("files_skipped_too_large: " + (str(len(skipped_too_large)) if skipped_too_large else "0"))
     for path in skipped_too_large[:20]:
         print(f"  {rel_path(path, root)} {path.stat().st_size} bytes")

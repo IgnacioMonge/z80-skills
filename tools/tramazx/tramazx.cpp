@@ -29,9 +29,14 @@ static void appendFile(tramazx::Bytes& data, const fs::path& path, size_t limit)
 
 static void save(const fs::path& output, const tramazx::Bytes& data) {
     std::ofstream out(output, std::ios::binary);
+    bool opened = out.is_open();
     out.write(reinterpret_cast<const char*>(data.data()), data.size());
     out.close();
-    if (!out) throw std::runtime_error("cannot write output");
+    if (out) return;
+    // A truncated file would look like a finished stream or dictionary. Keep a link to it.
+    std::error_code ec;
+    if (opened && fs::is_regular_file(output, ec)) fs::remove(fs::canonical(output, ec), ec);
+    throw std::runtime_error("cannot write output");
 }
 
 int main(int argc, char** argv) try {
@@ -56,21 +61,22 @@ int main(int argc, char** argv) try {
             int limit = number(argv[++i], 4, 32512);
             fs::path output = argv[++i];
             bool exists = fs::exists(output);
-            if (!output.has_filename() || (exists && !fs::is_regular_file(output)) ||
+            if (*argv[i] == '-' || !output.has_filename() || (exists && !fs::is_regular_file(output)) ||
                 (output.has_parent_path() && !fs::is_directory(output.parent_path())))
                 throw std::runtime_error("invalid dictionary output path: " + output.string());
             if (exists && !force) throw std::runtime_error("output exists (use -f to replace it)");
             Bytes seed;
+            // Read before calling equivalent(), whose error for a missing file is unclear.
             if (!dictionary.empty()) {
+                appendFile(seed, dictionary, format.window());
                 if (exists && fs::equivalent(output, dictionary))
                     throw std::runtime_error("dictionary equals output");
-                appendFile(seed, dictionary, format.window());
             }
             Samples blocks;
             while (++i < argc) {
+                appendFile(blocks.emplace_back(), argv[i], 65535);
                 if (exists && fs::equivalent(output, argv[i]))
                     throw std::runtime_error("training input equals output");
-                appendFile(blocks.emplace_back(), argv[i], 65535);
             }
             TrainingResult result;
             if (arg == "--train") result = {train(blocks, limit), 0};
@@ -85,7 +91,8 @@ int main(int argc, char** argv) try {
             return 0;
         } else break;
     }
-    if (i == argc || argc - i > 2 || argv[i][0] == '-' || (format.shortReader && format.eof == 256)) {
+    if (i == argc || argc - i > 2 || argv[i][0] == '-' || argv[argc - 1][0] == '-' ||
+        (format.shortReader && format.eof == 256)) {
         std::cerr << "Usage: tramazx [-f] [--v2 | --compact N [--short]] [--dict file] input [output]\n"
                      "       tramazx [-f] --train max_bytes output sample1 sample2 [...]\n"
                      "       tramazx [-f] [--v2 | --compact N [--short]] --train-best max_bytes output sample1 sample2 [...]\n"
@@ -95,16 +102,16 @@ int main(int argc, char** argv) try {
     fs::path input = argv[i];
     const char* suffix = format.eof < 256 ? ".tzc" : ".zx0";
     fs::path output = i + 1 < argc ? fs::path(argv[i + 1]) : fs::path(input).concat(suffix);
+    Bytes raw;
+    if (!dictionary.empty()) appendFile(raw, dictionary, format.window());
+    int prefix = int(raw.size());
+    appendFile(raw, input, 65535 - prefix);
     if (fs::exists(output)) {
         if (fs::equivalent(input, output)) throw std::runtime_error("input equals output");
         if (!dictionary.empty() && fs::equivalent(dictionary, output))
             throw std::runtime_error("dictionary equals output");
         if (!force) throw std::runtime_error("output exists (use -f to replace it)");
     }
-    Bytes raw;
-    if (!dictionary.empty()) appendFile(raw, dictionary, format.window());
-    int prefix = int(raw.size());
-    appendFile(raw, input, 65535 - prefix);
     Parser parser(raw, format, prefix);
     parser.optimize();
     Writer packed = parser.encode();

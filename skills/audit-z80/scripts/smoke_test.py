@@ -31,7 +31,8 @@ def main() -> int:
         (root / "asm" / "returns.asm").write_text(
             "entry:\n    push bc\n    ld a,(hl)\n    or a\n    ret z\n    pop bc\n    ret\n"
             "stream:\n    ld bc,0\n    otir\n    ret\n"
-            "copy:\n    ld bc,0\n    ldir\n    ret\n",
+            "copy:\n    ld bc,0\n    ldir\n    ret\n"
+            "late:\n    dec hl\n    jr nz,late\n    ret\n",
             encoding="utf-8",
         )
         (root / "build" / "gen.lst").write_text("    rst 8\n", encoding="utf-8")
@@ -44,7 +45,7 @@ def main() -> int:
 
         z80 = run("z80_pattern_scan.py", root)
         assert "main.c" in z80 and "top.asm" in z80 and "lib/hidden.asm" in z80
-        assert "tools/host_tool.c" not in z80
+        assert "tools/host_tool.c" not in z80 and "host_only_files_skipped: tools/=1\n" in z80
         assert "mixed-pointer-literal-table" in z80
         assert "small-buffer-write" in z80
         sbw_section = z80.split("[small-buffer-write]", 1)[1].split("\n\n", 1)[0]
@@ -52,6 +53,7 @@ def main() -> int:
         assert "cmp_only" not in sbw_section
         assert "strlen-or-libcall-in-loop" in z80
         assert "stale-flag-branch" in z80 and "jr nz, stale16" in z80.split("[stale-flag-branch]", 1)[1].split("\n\n", 1)[0]
+        assert "returns.asm:18: jr nz,late\n  note: conditional branch follows flag-neutral instruction at line 17;" in z80
         assert "sp-hijack-at-exit" in z80 and "top.asm:" in z80.split("[sp-hijack-at-exit]", 1)[1].split("\n\n", 1)[0]
         assert "inline-asm-register-clobber" in z80
         assert "exit-with-interrupts-disabled" in z80
@@ -82,6 +84,10 @@ def main() -> int:
         assert "typed:" in abi and "return=unknown/typedef-like" in abi
         assert "void:" not in abi
         assert "[asm_c_boundary_pairs]" in abi
+        big = root / "big.asm"
+        big.write_bytes(b" " * 2_000_001)
+        assert "files_skipped_too_large: 1\n" in run("abi_inventory.py", big)
+        big.unlink()
 
         preflight = run("preflight_scan.py", root)
         assert "main.c" in preflight and "top.asm" in preflight and "lib/hidden.asm" in preflight

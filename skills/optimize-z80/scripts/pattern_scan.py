@@ -13,9 +13,10 @@ if str(COMMON_SCRIPTS) not in sys.path:
 
 from scan_common import EXCLUDE_DIRS, strip_c_comments  # noqa: E402
 
+# The \b keeps words whole. Splitting them took exponential time on attribute names.
 STATIC_C_FUNC = re.compile(
     r"(?m)^\s*static\s+(?!const\b)(?:[\w_]+\s+|\*|\s)+?"
-    r"([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:[A-Za-z_]\w*\s*)*\{"
+    r"([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:[A-Za-z_]\w*\b\s*)*\{"
 )
 
 PATTERNS = [
@@ -92,15 +93,20 @@ def main():
     ap.add_argument("--exclude-dir", action="append", default=[], help="extra directory name to skip")
     args = ap.parse_args()
     root = Path(args.root).resolve()
+    if not root.exists():
+        raise SystemExit(f"root not found: {root}")
     ignore_dirs = IGNORE_DIRS | set(args.exclude_dir or [])
+    base = root.parent if root.is_file() else root
+    paths = [root] if root.is_file() else [
+        p for p in root.rglob("*")
+        if p.suffix.lower() in EXTS and not is_ignored(p, root, ignore_dirs) and p.is_file()
+    ]
     total = 0
     counts = {name: 0 for name, *_ in PATTERNS}
     truncated = set()
-    for p in root.rglob("*"):
+    for p in paths:
         if total >= args.limit_total:
             break
-        if is_ignored(p, root, ignore_dirs) or not p.is_file() or p.suffix.lower() not in EXTS:
-            continue
         text = p.read_text(errors="replace")
         is_c = p.suffix.lower() in C_EXTS
         stripped_c = strip_c_source(text) if is_c else ""
@@ -122,15 +128,15 @@ def main():
                     truncated.add(name)
                     break
                 line = scan_text.count("\n", 0, m.start()) + 1
-                rel = p.relative_to(root).as_posix()
+                rel = p.relative_to(base).as_posix()
                 snippet = " ".join(scan_text[m.start():m.end()].split())[:120]
                 print(f"{lane:9s} {name:18s} {rel}:{line}: {snippet} -- {note}")
                 counts[name] += 1
                 total += 1
     unused_count = 0
     if total < args.limit_total:
-        for p in root.rglob("*.c"):
-            if is_ignored(p, root, ignore_dirs) or not p.is_file():
+        for p in paths:
+            if p.suffix.lower() != ".c":
                 continue
             stripped_c = strip_c_source(p.read_text(errors="replace"))
             for m in STATIC_C_FUNC.finditer(stripped_c):
@@ -143,7 +149,7 @@ def main():
                     truncated.add("c_unused_static_fn")
                     break
                 line = stripped_c.count("\n", 0, m.start()) + 1
-                rel = p.relative_to(root).as_posix()
+                rel = p.relative_to(base).as_posix()
                 print(f"SAFE      c_unused_static_fn {rel}:{line}: {name} -- static function appears only at its definition")
                 unused_count += 1
                 total += 1

@@ -1,9 +1,11 @@
 """Assemble the forward decoders and run them at the compressor's reported delta."""
 
 import argparse
+import os
 from pathlib import Path
 from random import Random
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -23,6 +25,7 @@ SAMPLES = (
     bytes(range(256)) + b"!" * 1800 + bytes(range(256)),
     NOISE[:32512] + NOISE[:128],
     NOISE + NOISE[:128],
+    NOISE + b"!" + NOISE[:128],
 )
 
 
@@ -86,8 +89,9 @@ def check_dictionary(exe, temp):
     for name, flags, marker, short in (
         ("dzx0_classic", [], None, False),
         ("dzx0_v2", ["--v2"], None, False),
-        ("tramazx_compact", ["--compact", "2"], 2, False),
-        ("tramazx_compact", ["--compact", "17", "--short"], 17, True),
+        ("tramazx_compact", ["--compact", "2"], "2&255", False),
+        # An expression must reach every use of the marker as a single value.
+        ("tramazx_compact", ["--compact", "17", "--short"], "16|1", True),
     ):
         code = assemble(name, temp, marker, short)
         if short:
@@ -116,13 +120,20 @@ def check_dictionary(exe, temp):
                 dictionary,
                 compact=marker is not None,
             )
+    a_link, d_link = temp / "a_link", temp / "d_link"
+    os.link(a, a_link)
+    os.link(d, d_link)
     for bad in (
         ["-f", "--dict", d, a, d],
+        ["-f", "--dict", d, a, d_link],
         ["-f", "--train", "1000", a, a, b],
+        ["-f", "--train", "1000", a_link, a, b],
+        ["--train", "1000", d, a, b],
+        ["--train", "1000", "-f", d, a, b],
         ["--train", "0", packed, a, b],
         ["--dict", d, a, packed],
     ):
-        assert subprocess.run([exe, *bad], capture_output=True).returncode
+        assert subprocess.run([exe, *bad], capture_output=True, cwd=temp).returncode
         assert d.read_bytes() == dictionary and a.read_bytes() == raw
     print(
         "Dictionary training, boundary matches, overlap and 69-byte short reader passed"
@@ -207,16 +218,19 @@ def check_refinement(exe, temp):
     files = [temp / f"sprite{i}" for i in range(24)]
     for i, path in enumerate(files):
         rng = Random(400 + i)
-        runs = rng.choices(range(0, 96, 8), k=8)
+        runs = rng.choices(range(0, 96, 8), k=20)
         path.write_bytes(
             bytes([i])
             + b"".join(bytes(rng.randrange(6)) + NOISE[j : j + 8] for j in runs)
         )
+    # Smaller sets train on a single thread.
+    assert sum(path.stat().st_size for path in files) >= 4096
     costs = training_costs(exe, temp, files, 14, 96)
     assert costs[2] < costs[1] <= costs[0], costs
 
-    seed, out = temp / "trained", temp / "reduced"
+    seed, out, link = temp / "trained", temp / "reduced", temp / "seed_link"
     original = seed.read_bytes()
+    os.link(seed, link)
     flags = [exe, "-f", "--compact", "14", "--short", "--dict"]
     train = [*flags, seed, "--train-max", "92"]
 
@@ -236,6 +250,7 @@ def check_refinement(exe, temp):
     assert out.read_bytes() == reduced
     for bad in (
         [*train, seed],
+        [*train, link],
         [*flags, seed, "--train-best", "92", out],
         [*flags, temp / "missing", "--train-max", "92", out],
     ):
@@ -305,7 +320,7 @@ def check_training_edges(exe, temp):
 
 def check_short(exe, temp):
     source, packed = temp / "input", temp / "input.tzc"
-    for marker, size in ((255, 69), (2, 68)):
+    for marker, size in ((255, 69), (2, 62)):
         code = assemble("tramazx_compact", temp, marker, short=True)
         assert len(code) == size
         flags = [exe, "-f", "--compact", str(marker)]
@@ -331,11 +346,44 @@ def check_short(exe, temp):
     print("Short reader length, distance, stream identity and rejection checks passed")
 
 
+def check_failed_write(exe, temp):
+    # A full disk must not leave a truncated stream that looks finished.
+    if os.name != "posix":
+        return
+    import resource
+
+    source, packed, link = temp / "large", temp / "large.zx0", temp / "large_link"
+    link.symlink_to(packed)
+    # The short stream only fails when the file is closed.
+    for raw in (NOISE, NOISE[:300]):
+        source.write_bytes(raw)
+        for output in (packed, link):
+            packed.write_bytes(b"previous")
+            result = subprocess.run(
+                [exe, "-f", source, output],
+                capture_output=True,
+                restore_signals=False,  # Keep SIGXFSZ ignored so the write returns an error.
+                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100)),
+            )
+            assert result.returncode == 1 and b"cannot write output" in result.stderr
+            assert not packed.exists() and link.is_symlink()
+    if os.geteuid():  # Root can open a read-only file.
+        packed.write_bytes(b"previous")
+        packed.chmod(0o444)
+        assert subprocess.run([exe, "-f", source], capture_output=True).returncode
+        assert packed.read_bytes() == b"previous"
+
+
 def main():
     if not __debug__:
         raise SystemExit("Run without -O to enable test assertions")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compressor", required=True)
+    # Rejected commands run in the temporary directory.
+    parser.add_argument(
+        "--compressor",
+        required=True,
+        type=lambda name: os.path.abspath(shutil.which(name) or name),
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
@@ -343,8 +391,8 @@ def main():
         for name, size, flags in (
             ("dzx0_classic", 69, []),
             ("dzx0_v2", 68, ["--v2"]),
-            ("tramazx_compact", 73, ["--compact", "2"]),
-            ("tramazx_compact", 73, ["--compact", "16"]),
+            ("tramazx_compact", 72, ["--compact", "2"]),
+            ("tramazx_compact", 72, ["--compact", "16"]),
             ("tramazx_compact", 71, ["--compact", "255"]),
         ):
             packed = source.with_suffix(".tzc" if "--compact" in flags else ".zx0")
@@ -369,8 +417,12 @@ def main():
                 )
             print(f"{name}: {size} bytes, {len(SAMPLES)} overlap tests passed")
 
+        link = temp / "link"
+        os.link(source, link)
         for args_bad in (
             ["-f", source, source],
+            ["-f", source, link],
+            ["-f", "--compact", "2", source, "--short"],
             [source, packed],
             ["-f", "--compact", "1", source],
             ["-f", "--compact", "256", source],
@@ -379,7 +431,9 @@ def main():
             ["-f", "--short", source],
             ["-f", "--short", "--v2", source],
         ):
-            result = subprocess.run([args.compressor, *args_bad], capture_output=True)
+            result = subprocess.run(
+                [args.compressor, *args_bad], capture_output=True, cwd=temp
+            )
             assert result.returncode != 0 and source.read_bytes() == SAMPLES[-1]
         for size in (0, 65536):
             source.write_bytes(bytes(size))
@@ -387,6 +441,7 @@ def main():
                 [args.compressor, "-f", source, packed], capture_output=True
             )
             assert result.returncode != 0
+        check_failed_write(args.compressor, temp)
         check_short(args.compressor, temp)
         check_dictionary(args.compressor, temp)
         check_training(args.compressor, temp)

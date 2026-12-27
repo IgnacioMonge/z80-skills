@@ -131,12 +131,16 @@ def print_pattern_hits(
     for key in sorted(hits):
         items = hits[key]
         print(f"\n[{key}] count={len(items)}")
+        by_note: dict[str, list[Hit]] = {}
         for hit in items[:limit]:
-            prefix = f"[{source_kind(hit.path, base)}] " if include_source_kind else ""
-            print(
-                f"  {prefix}{rel_path(hit.path, shown_base)}:{hit.line_no}: {hit.text}"
-            )
-        print(f"  note: {items[0].note}")
+            by_note.setdefault(hit.note, []).append(hit)
+        for note, same in by_note.items():
+            for hit in same:
+                prefix = f"[{source_kind(hit.path, base)}] " if include_source_kind else ""
+                print(
+                    f"  {prefix}{rel_path(hit.path, shown_base)}:{hit.line_no}: {hit.text}"
+                )
+            print(f"  note: {note}")
         if len(items) > limit:
             print(f"  ... {len(items) - limit} more")
 

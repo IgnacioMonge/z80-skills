@@ -754,6 +754,23 @@ class CraftScanTest(unittest.TestCase):
         self.assertNotIn("rout.asm", sec["asm-forwarder"])
         self.assertIn("draw_cell", sec["c-constant-argument"])
 
+    def test_named_folder_is_reviewed_and_empty_target_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for folder in ("src", "tools", "build"):
+                (root / folder).mkdir()
+                (root / folder / "a.asm").write_text(f"{folder}:\n" + "    inc a\n" * len(folder), encoding="utf-8")
+            for target, instructions in ((root, 3), (root / "tools", 5)):
+                out = self.run_scan(target, "--context", root)
+                self.assertIn(f"asm_instructions={instructions}\n", out)
+            for target in (root / "missing", root / "build"):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT), str(root / "src"), str(target)],
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn(str(target), proc.stderr)
+
     @unittest.skipUnless(shutil.which("git"), "git not available")
     def test_changed_from_limits_to_changed_lines(self) -> None:
         repo = Path(tempfile.mkdtemp())
