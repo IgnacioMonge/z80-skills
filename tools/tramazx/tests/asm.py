@@ -76,6 +76,14 @@ def check(code, raw, packed, delta, dictionary=b"", *, compact=False):
     return budget - cpu.ticks_to_stop
 
 
+def hard_link(path, link):
+    try:
+        os.link(path, link)
+    except OSError:  # FAT has no hard links. Repeat the check with the same path.
+        return path
+    return link
+
+
 def check_dictionary(exe, temp):
     a, b, d = (temp / name for name in ("a", "b", "dict"))
     a.write_bytes(NOISE[:1024])
@@ -120,9 +128,7 @@ def check_dictionary(exe, temp):
                 dictionary,
                 compact=marker is not None,
             )
-    a_link, d_link = temp / "a_link", temp / "d_link"
-    os.link(a, a_link)
-    os.link(d, d_link)
+    a_link, d_link = hard_link(a, temp / "a_link"), hard_link(d, temp / "d_link")
     for bad in (
         ["-f", "--dict", d, a, d],
         ["-f", "--dict", d, a, d_link],
@@ -135,6 +141,12 @@ def check_dictionary(exe, temp):
     ):
         assert subprocess.run([exe, *bad], capture_output=True, cwd=temp).returncode
         assert d.read_bytes() == dictionary and a.read_bytes() == raw
+    # A leftover file named like an option must not be read in its place.
+    (temp / "-f").write_bytes(raw)
+    for bad in (["--train", "1000", "new", a, b, "-f"], ["--dict", "-f", a, "new"]):
+        assert subprocess.run([exe, *bad], capture_output=True, cwd=temp).returncode
+        assert not (temp / "new").exists()
+    (temp / "-f").unlink()
     print(
         "Dictionary training, boundary matches, overlap and 69-byte short reader passed"
     )
@@ -228,9 +240,9 @@ def check_refinement(exe, temp):
     costs = training_costs(exe, temp, files, 14, 96)
     assert costs[2] < costs[1] <= costs[0], costs
 
-    seed, out, link = temp / "trained", temp / "reduced", temp / "seed_link"
+    seed, out = temp / "trained", temp / "reduced"
     original = seed.read_bytes()
-    os.link(seed, link)
+    link = hard_link(seed, temp / "seed_link")
     flags = [exe, "-f", "--compact", "14", "--short", "--dict"]
     train = [*flags, seed, "--train-max", "92"]
 
@@ -367,9 +379,9 @@ def check_failed_write(exe, temp):
             )
             assert result.returncode == 1 and b"cannot write output" in result.stderr
             assert not packed.exists() and link.is_symlink()
-    if os.geteuid():  # Root can open a read-only file.
-        packed.write_bytes(b"previous")
-        packed.chmod(0o444)
+    packed.write_bytes(b"previous")
+    packed.chmod(0o444)
+    if not os.access(packed, os.W_OK):  # Root and FAT ignore the mode.
         assert subprocess.run([exe, "-f", source], capture_output=True).returncode
         assert packed.read_bytes() == b"previous"
 
@@ -417,8 +429,7 @@ def main():
                 )
             print(f"{name}: {size} bytes, {len(SAMPLES)} overlap tests passed")
 
-        link = temp / "link"
-        os.link(source, link)
+        link = hard_link(source, temp / "link")
         for args_bad in (
             ["-f", source, source],
             ["-f", source, link],

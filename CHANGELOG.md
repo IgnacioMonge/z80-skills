@@ -41,8 +41,8 @@
   too long. Rejections identify the sample and the failed limit. Max can
   use a manual seed without shared four-byte sequences and resume after
   a rejected batch. Invalid output directories fail before training.
-- TramaZX no longer takes a misplaced option as the output name, which used
-  to write a file called `-f`. It removes the truncated output after a failed
+- TramaZX no longer takes a misplaced option as a file name, which used to
+  write a file called `-f`. It removes the truncated output after a failed
   write and reports a missing file as such.
 - The short Compact reader accepts an expression such as `16+1` as marker.
 - The TramaZX guides explain how to use two Compact readers in one program

@@ -17,6 +17,7 @@ static int number(const std::string& value, int low, int high) {
 }
 
 static void appendFile(tramazx::Bytes& data, const fs::path& path, size_t limit) {
+    if (path.native()[0] == '-') throw std::runtime_error("options must come before file names");
     auto size = fs::file_size(path);
     if (!size || size > limit)
         throw std::runtime_error(path.string() + " must be 1.." + std::to_string(limit) + " bytes");
